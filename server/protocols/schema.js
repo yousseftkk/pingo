@@ -1,3 +1,6 @@
+// Validates Pingo Protocol 1 messages (see docs/protocol-json.md)
+
+// Required fields and their types, for each message type
 const SCHEMAS = {
   message:       { id: 'string', from: 'string', to: 'string', text: 'string', time: 'number' },
   ack:           { id: 'string', status: 'string' },
@@ -6,6 +9,14 @@ const SCHEMAS = {
   join_group:    { id: 'string', from: 'string', groupId: 'string' },
   group_info:    { groupId: 'string', name: 'string', members: 'array' },
   group_message: { id: 'string', from: 'string', groupId: 'string', text: 'string', time: 'number' },
+};
+
+// Optional fields: if present, they must have the right type.
+// seq is added by the server on messages it sends out, and by a phone on a "delivered" ack.
+const OPTIONAL = {
+  message:       { seq: 'number' },
+  group_message: { seq: 'number' },
+  ack:           { seq: 'number' },
 };
 
 // Like typeof, but tells arrays apart from objects
@@ -45,6 +56,14 @@ function validate(raw) {
     }
     if (typeOf(msg[field]) !== schema[field]) {
       return { ok: false, reason: 'field ' + field + ' must be a ' + schema[field] };
+    }
+  }
+
+  // Optional fields: if present, they must have the right type
+  const optional = OPTIONAL[msg.type] || {};
+  for (const field of Object.keys(optional)) {
+    if (msg[field] !== undefined && typeOf(msg[field]) !== optional[field]) {
+      return { ok: false, reason: 'field ' + field + ' must be a ' + optional[field] };
     }
   }
 

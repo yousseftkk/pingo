@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pingo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="contacts">
+      <header><h1>Pingo</h1></header>
+      <ul id="contact-list"></ul>
+    </aside>
+    <main id="chat">
+      <header>
+        <button id="back" type="button">&larr;</button>
+        <h2 id="chat-title">Select a chat</h2>
+      </header>
+      <div id="messages"></div>
+      <form id="send-form">
+        <textarea id="text" rows="1" placeholder="Type a message"></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </main>
+  </div>
+  <script src="chat.js"></script>
+</body>
+</html>
