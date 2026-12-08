@@ -95,6 +95,46 @@ const poll = (user, since) => request('GET', '/poll/messages?user=' + encodeURIC
   check('cross-protocol: WebSocket phone -> polling phone', r.body.messages.length === 1 && r.body.messages[0].text === 'websocket -> polling');
   socket.disconnect();
 
+  // 7. Delivered receipts (✓✓) for a sender on polling
+  const D = 'chkD-' + run;
+  const E = 'chkE-' + run;
+  const pollD = (receipts) => request('GET', '/poll/messages?user=' + D + '&since=0&receipts=' + receipts);
+  const d1 = msg(D, E, 'r1');
+  const d2 = msg(D, E, 'r2');
+  await request('POST', '/poll/send', d1);
+  await request('POST', '/poll/send', d2);
+  await poll(E, 0);                       // E gets both but has not confirmed yet
+  r = await pollD(0);
+  check('receipts: nothing delivered before the receiver confirms', r.body.delivered === undefined && r.body.lastReceipt === 0,
+    JSON.stringify(r.body));
+  await poll(E, 2);                       // E's next poll confirms 1..2
+  r = await pollD(0);
+  check('receipts: both ids delivered after the receiver confirms',
+    JSON.stringify(r.body.delivered) === JSON.stringify([d1.id, d2.id]) && r.body.lastReceipt === 2, JSON.stringify(r.body));
+  const lost = await pollD(0);            // response lost -> ask again with the old cursor
+  check('receipts: a lost response can be re-asked', JSON.stringify(lost.body.delivered) === JSON.stringify([d1.id, d2.id]));
+  r = await pollD(2);
+  check('receipts: confirmed receipts are not sent again', r.body.delivered === undefined && r.body.lastReceipt === 2,
+    JSON.stringify(r.body));
+  const noParam = await poll(D, 0);
+  check('receipts: old clients (no receipts param) get no extra fields',
+    noParam.body.delivered === undefined && noParam.body.lastReceipt === undefined);
+
+  // ...and when the receiver is on WebSocket
+  const F = 'chkF-' + run;
+  const wsF = io(BASE, { transports: ['websocket'], auth: { user: F } });
+  await new Promise((res) => wsF.on('connect', res));
+  const fGot = new Promise((res) => wsF.on('message', (m) => { if (m.seq) res(m); }));
+  const d3 = msg(D, F, 'to websocket');
+  await request('POST', '/poll/send', d3);
+  const fm = await Promise.race([fGot, new Promise((res) => setTimeout(() => res(null), 2000))]);
+  if (fm) wsF.emit('received', { seq: fm.seq });
+  await new Promise((res) => setTimeout(res, 300));
+  r = await pollD(2);
+  check('receipts: WebSocket receiver confirming gives the polling sender ✓✓',
+    JSON.stringify(r.body.delivered) === JSON.stringify([d3.id]) && r.body.lastReceipt === 3, JSON.stringify(r.body));
+  wsF.disconnect();
+
   // 6. Bad input
   const bad1 = await request('POST', '/poll/send', null, '{not json');
   const bad2 = await request('POST', '/poll/send', { type: 'message', id: 'x-1-1', from: A });
