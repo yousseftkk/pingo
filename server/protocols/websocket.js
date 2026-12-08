@@ -77,6 +77,15 @@ function attachWebSocketProtocol(io, deps) {
     io.to(room).emit('message', MessageStore.toWire(entry));
   });
 
+  // A phone confirmed messages (WebSocket "delivered" ack/"received" event, or a poll's "since"):
+  // tell each original sender, whichever protocol the receiver uses. In a group this is
+  // one ack per member, so the sender's screen only moves a message forward and ignores repeats.
+  store.on('received', function (user, entries) {
+    entries.forEach(function (e) {
+      io.to('user:' + e.msg.from).emit('message', { type: 'ack', id: e.msg.id, status: 'delivered' });
+    });
+  });
+
   io.on('connection', function (socket) {
     const auth = socket.handshake.auth || {};
     const name = typeof auth.user === 'string' ? auth.user : auth.username;
