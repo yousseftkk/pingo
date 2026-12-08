@@ -12,20 +12,48 @@ const server = http.createServer((req, res) => {
         </head>
         <body>
             <h1>Pingo Connection Test</h1>
-            <p id="status">Connecting...</p>
+            <input id="username" placeholder="Enter username">
+            <button onclick="connect()">Connect</button>
+            <p id="status">Not connected</p>
+
             <script src="/socket.io/socket.io.js"></script>
             <script>
-                const socket = io({ transports: ["websocket"] });
+                let socket;
 
-                socket.on("connect", () => {
-                    document.getElementById("status").textContent =
-                        "Connected! ID: " + socket.id;
-                });
+                function connect() {
+                    const username = document.getElementById("username").value.trim();
 
-                socket.on("disconnect", () => {
-                    document.getElementById("status").textContent =
-                        "Disconnected. Reconnecting...";
-                });
+                    if (!username) {
+                        alert("Enter a username");
+                        return;
+                    }
+
+                    if (socket) socket.disconnect();
+
+                    socket = io({
+                        transports: ["websocket"],
+                        auth: { username }
+                    });
+
+                    socket.on("connect", () => {
+                        document.getElementById("status").textContent =
+                            "Connected as: " + username;
+                    });
+
+                    socket.on("disconnect", () => {
+                        document.getElementById("status").textContent =
+                            "Disconnected. Reconnecting...";
+                    });
+
+                    socket.on("connect_error", (error) => {
+                        document.getElementById("status").textContent =
+                            error.message;
+                    });
+
+                    socket.on("message", (msg) => {
+                        console.log("Received:", msg);
+                    });
+                }
             </script>
         </body>
         </html>
@@ -37,12 +65,41 @@ const io = new Server(server, {
     pingTimeout: 5000
 });
 
+// Identify each connection
+io.use((socket, next) => {
+    const username = socket.handshake.auth.username;
+
+    if (typeof username !== "string" || !username.trim()) {
+        return next(new Error("Username is required"));
+    }
+
+    socket.data.username = username.trim();
+    next();
+});
+
+// Deliver a protocol message to a user
+function deliver(username, msg) {
+    io.to("user:" + username).emit("message", msg);
+}
+
 io.on("connection", (socket) => {
-    console.log("Client connected:", socket.id);
+    const username = socket.data.username;
+
+    socket.join("user:" + username);
+
+    console.log("Client connected:", username);
+    console.log("Socket ID:", socket.id);
     console.log("Active clients:", io.of("/").sockets.size);
 
+    socket.on("message", (raw) => {
+        console.log("Message from", username, raw);
+
+        // Protocol handler will be integrated here.
+        // handle(raw, socket.data.username);
+    });
+
     socket.on("disconnect", (reason) => {
-        console.log("Client disconnected:", socket.id);
+        console.log("Client disconnected:", username);
         console.log("Reason:", reason);
         console.log("Active clients:", io.of("/").sockets.size);
     });
