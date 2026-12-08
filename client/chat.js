@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const DEFAULT_CONTACTS = ['jana', 'youssef', 'youssefa', 'shaza'];
+  const DEFAULT_CONTACTS = ['jana', 'youssef', 'youssefahmad', 'shaza'];
   const STATUS_TEXT = { sending: '…', received: '✓', delivered: '✓✓', failed: 'not sent' };
   const RANK = { sending: 0, received: 1, delivered: 2 };
 
@@ -19,6 +19,7 @@
 
   let me = null;          // my username
   let chat = null;        // ChatClient
+  let groups = {};
   let contacts = [];      // usernames (or group ids) I can chat with
   let logs = {};          // contact -> array of { id, from, text, time, status? }
   let unread = {};        // contact -> unread count
@@ -29,11 +30,17 @@
   const key = what => 'pingo:' + what + ':' + me;
   function save() {
     try {
+      localStorage.setItem(key('groups'), JSON.stringify(groups));
       localStorage.setItem(key('logs'), JSON.stringify(logs));
       localStorage.setItem(key('contacts'), JSON.stringify(contacts));
     } catch (e) { /* storage full or blocked: the chat still works */ }
   }
   function load() {
+    try {
+      groups = JSON.parse(localStorage.getItem(key('groups'))) || {};
+    } catch (e) {
+      groups = {};
+    }
     try { logs = JSON.parse(localStorage.getItem(key('logs'))) || {}; } catch (e) { logs = {}; }
     try { contacts = JSON.parse(localStorage.getItem(key('contacts'))) || []; } catch (e) { contacts = []; }
     // The page was closed while sending: those messages were never confirmed.
@@ -69,6 +76,16 @@
   }
 
   function onIncoming(m) {
+    if (m.type === 'group_info') {
+      groups[m.groupId] = m;
+      addContact(m.groupId);
+      save();
+      render();
+      if (current === m.groupId) openChat(current);
+      return;
+    }
+
+    if (m.type !== 'message' && m.type !== 'group_message') return;
     // private chat: filed under the sender; group message: under the group id
     const contact = m.type === 'group_message' ? m.groupId : m.from;
     if (!contact || contact === me) return;
@@ -86,7 +103,7 @@
 
   function sendText(text) {
     if (!current || text.length === 0) return;
-    const msg = chat.send(current, text);            // same id is re-sent until the server acks
+    const msg = groups[current] ? chat.sendGroup(current, text) : chat.send(current, text);            // same id is re-sent until the server acks
     logs[current].push({ id: msg.id, from: me, text: msg.text, time: msg.time, status: 'sending' });
     save();
     render();
@@ -113,6 +130,10 @@
       onMessage: onIncoming,
       onAck: msg => setStatus(msg.id, 'received'),
       onReject: (msg, reason) => {
+        if (msg.type === 'create_group' || msg.type === 'join_group') {
+          alert(reason);
+          return;
+        }
         const m = findMessage(msg.id);
         if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
       },
@@ -138,7 +159,7 @@
       const li = document.createElement('li');
       if (c === current) li.className = 'active';
       const name = document.createElement('span');
-      name.textContent = c;
+      name.textContent = groups[c] ? groups[c].name : c;
       li.appendChild(name);
       if (unread[c] > 0) {
         const b = document.createElement('span');
@@ -183,7 +204,7 @@
   function openChat(c) {
     current = c;
     unread[c] = 0;
-    $('chat-title').textContent = c;
+    $('chat-title').textContent = groups[c] ? groups[c].name : c;
     $('app').classList.add('in-chat');
     render();
   }
@@ -212,6 +233,45 @@
     const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
     if (name) { addContact(name); save(); openChat(name); }
   };
+  $('new-group').onclick = () => {
+    const name = (prompt('Group name:') || '').trim();
+    if (!name) return;
+
+    const input = prompt(
+      'Member usernames, separated by commas:',
+      DEFAULT_CONTACTS.filter(u => u !== me).join(', ')
+    );
+
+    if (input === null) return;
+
+    const members = input.split(',')
+      .map(m => m.trim().toLowerCase())
+      .filter(Boolean);
+
+    chat.createGroup(name, members);
+  };
+
+  $('join-group').onclick = () => {
+    const id = (prompt('Enter group ID:') || '').trim();
+    if (id) chat.joinGroup(id);
+  };
+
+  $('group-details').onclick = () => {
+    const group = groups[current];
+
+    if (!group) {
+      alert('Select a group first.');
+      return;
+    }
+
+    prompt(
+      'Group: ' + group.name +
+      '\nMembers: ' + group.members.join(', ') +
+      '\nCopy this group ID:',
+      group.groupId
+    );
+  };
+
   $('protocol').onchange = e => {
     localStorage.setItem('pingo-protocol', e.target.value);
     chat.setProtocol(e.target.value);
