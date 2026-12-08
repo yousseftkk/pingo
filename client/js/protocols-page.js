@@ -46,6 +46,15 @@
         if (li) li.querySelector('.meta').textContent =
           li.querySelector('.meta').textContent.replace('sending…', 'sent ✓');
       },
+      // ✓✓ (polling): ids of my messages the receiver now has. Repeats are harmless.
+      onDelivered: function (ids) {
+        for (const id of ids) {
+          const li = $('msg-' + id);
+          if (!li) continue;
+          const meta = li.querySelector('.meta');
+          meta.textContent = meta.textContent.replace(/sending…|sent ✓$/, 'delivered ✓✓');
+        }
+      },
       onReject: function (m, why) {
         const li = $('msg-' + m.id);
         if (li) li.querySelector('.meta').textContent += ' · rejected: ' + why;

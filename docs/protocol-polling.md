@@ -42,7 +42,7 @@ npm start                          # prints the laptop's Wi-Fi address
 | Request | Body / query | Response |
 |---|---|---|
 | `POST /poll/send` | a `message` | `{type:"ack", id, status:"received"}`, or `400 {type:"error", id, reason}` |
-| `GET /poll/messages?user=U&since=N` | `since` = the highest `seq` the phone already has | `{type:"messages", messages:[{...message, seq}], lastSeq}` |
+| `GET /poll/messages?user=U&since=N&receipts=R` | `since` = the highest `seq` the phone already has; `receipts` = the highest delivered-receipt number it already has | `{type:"messages", messages:[{...message, seq}], lastSeq, delivered:["id", …], lastReceipt}` (`delivered` only when not empty) |
 
 ### Rules
 
@@ -57,7 +57,9 @@ npm start                          # prints the laptop's Wi-Fi address
 - **Delivered (✓✓) works on both protocols:**
   - Every confirmation goes through `store.markReceived(user, seq)`: the polling `since`, or the WebSocket delivered ack that carries the phone's new `lastSeq`.
   - The store then emits `received (user, entries)` with only the newly confirmed messages.
-  - The server sends each original sender `{type:"ack", id, status:"delivered"}`, whichever protocol the receiver uses. A group sender gets one per member.
+  - A sender on WebSocket gets `{type:"ack", id, status:"delivered"}` pushed at once. A group sender gets one per member.
+  - A sender on polling has no open connection, so its receipts are numbered 1, 2, 3 and wait on the server. Each poll returns the ids after `receipts` in `delivered`. Asking with `receipts=R` confirms 1–R, so the server forgets those. This is the same "asking is confirming" rule as `since`.
+  - On polling, ✓✓ takes up to 3 polls (~2–3 s): the receiver fetches the message, its next poll confirms it, and the sender's next poll brings the receipt.
 - **Offline sync comes free:** a phone back from airplane mode just polls with its old `lastSeq` and gets every missed message in one response, with no refresh.
 - **"Active" means polled recently:** there is no open connection to count, so a polling phone counts as active if it polled in the last 3 s.
 - **Switching protocol mid-chat:**
@@ -128,7 +130,7 @@ npm start                          # prints the laptop's Wi-Fi address
 
 ## Known limits
 
-- **Memory:** mailboxes and accepted ids are kept in memory. Malak's SQLite part persists them.
+- **Memory:** mailboxes, accepted ids and unconfirmed receipts are kept in memory. Malak's SQLite part persists them.
 - **No authentication:** `user` in the query is trusted. Login tokens come from the accounts part.
 - **Delay is built in:** messages wait up to 1 s. Long polling (holding the request open until a message arrives) would remove that wait, but costs open requests on the server.
 - **Byte counts are approximate:** they are taken at the HTTP / Socket.IO level, so TCP/IP headers and the WebSocket frame header are not included.
