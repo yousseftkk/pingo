@@ -6,9 +6,9 @@
  *
  * Wiring (who owns what):
  *   core/messageStore.js     shared mailbox store used by both protocols
- *   protocols/websocket.js   Protocol 1, JSON over WebSocket (Adam; placeholder here)
- *   protocols/polling.js     Protocol 2, HTTP polling            (Haya's part)
- *   metrics/                 live server stats                   (Haya's part)
+ *   protocols/websocket.js   Protocol 1, JSON over WebSocket (Youssef Tarek: protocols/json-ws.js)
+ *   protocols/polling.js     Protocol 2, HTTP polling            (Youssef Ahmad)
+ *   metrics/                 live server stats                   (Youssef Ahmad)
  */
 const path = require('path');
 const http = require('http');

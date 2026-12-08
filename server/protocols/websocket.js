@@ -1,23 +1,25 @@
 /**
  * websocket.js — PROTOCOL 1: JSON messages over a WebSocket (Socket.IO).
  *
- * >>> PLACEHOLDER. Protocol 1 is Adam's part. <<<
- * This minimal version exists only so Protocol 2 can be tested end to end
- * (a WebSocket phone chatting with a polling phone). When merging, replace
- * it with Adam's handler. For the protocol switch and the metrics to keep
- * working, his handler only needs to:
- *   - save each accepted message with  store.add(msg)
- *   - push to the recipient on         store.on('stored', ...)
- *   - call metrics.wsOpened / wsClosed / record(...)  (see below)
+ * The protocol rules (validate, no duplicates, acks, groups, seq) live in
+ * protocols/json-ws.js (Youssef Tarek). This file only connects that handler to
+ * Socket.IO and to the shared message store:
+ *
+ *   phone --"message"--> handler.handle(raw, user) --> store.add(msg, recipients)
+ *   store emits "stored" --> pushed to the recipient's room "user:<name>" at once
  *
  * Events (client <-> server), all payloads JSON:
- *   client -> "message"  {type:"message",id,from,to,text,time} reply: {type:"ack",id,status:"received"}
- *   server -> "message"  {...message, seq}                      pushed instantly
- *   client -> "sync"     {since}                                reply: [ {...message, seq}, ... ]
- *   client -> "received" {seq}                                  phone confirms it has 1..seq
+ *   client -> "message"  any protocol message (message, group_message, or ack "delivered").
+ *                        The sender's own ack/error comes back in the callback if the
+ *                        phone passed one, otherwise as a "message" event.
+ *   server -> "message"  {...message, seq}  pushed instantly; also acks for the sender
+ *   client -> "sync"     {since}            reply: [ {...message, seq}, ... ]  (reconnect catch-up)
+ *   client -> "received" {seq}              phone confirms it has 1..seq (cumulative)
+ *
+ * The phone connects with  io({ auth: { user: "<name>" } }).
  */
 const MessageStore = require('../core/messageStore');
-const format = require('../core/format');
+const { createHandler } = require('./json-ws');
 
 const PROTOCOL = 'websocket';
 
@@ -31,6 +33,38 @@ function packetBytes(packet) {
 function attachWebSocketProtocol(io, deps) {
   const store = deps.store;
   const metrics = deps.metrics;
+  // Group chat (Jana) plugs in here: groupId -> array of usernames, or null if unknown.
+  const getGroupMembers = deps.getGroupMembers || function () { return null; };
+
+  // The handler runs synchronously, so for the duration of one call we know who
+  // is talking and which callback (if any) the phone gave us for its answer.
+  let currentUser = null;
+  let currentReply = null;
+
+  /** Send a protocol message to a user: callback for the caller's own ack/error, otherwise their room. */
+  function deliver(user, msg) {
+    const ownAnswer = currentReply && user === currentUser &&
+      (msg.type === 'error' || (msg.type === 'ack' && msg.status === 'received'));
+    if (ownAnswer) {
+      const reply = currentReply;
+      currentReply = null;      // one answer per call
+      reply(msg);
+      return;
+    }
+    io.to('user:' + user).emit('message', msg);
+  }
+
+  // The handler saves through this wrapper so new (non-duplicate) messages are counted.
+  const countingStore = {
+    add: function (msg, recipients) {
+      const result = store.add(msg, recipients);
+      if (!result.duplicate) metrics.record(PROTOCOL, 'messagesIn', 1);
+      return result;
+    },
+    markReceived: function (user, seq) { store.markReceived(user, seq); },
+  };
+
+  const handler = createHandler({ store: countingStore, deliver: deliver, getGroupMembers: getGroupMembers });
 
   // Push every newly stored message to the recipient's room right away.
   store.on('stored', function (user, entry) {
@@ -44,12 +78,14 @@ function attachWebSocketProtocol(io, deps) {
   });
 
   io.on('connection', function (socket) {
-    const user = socket.handshake.auth && typeof socket.handshake.auth.user === 'string'
-      ? socket.handshake.auth.user.trim() : '';
+    const auth = socket.handshake.auth || {};
+    const name = typeof auth.user === 'string' ? auth.user : auth.username;
+    const user = typeof name === 'string' ? name.trim() : '';
     if (!user || user.length > 50) {
       socket.disconnect(true);
       return;
     }
+    socket.data.username = user;
 
     socket.join('user:' + user);
     metrics.wsOpened(socket.id, user);
@@ -58,16 +94,16 @@ function attachWebSocketProtocol(io, deps) {
     socket.conn.on('packet', function (p) { metrics.record(PROTOCOL, 'bytesIn', packetBytes(p)); });
     socket.conn.on('packetCreate', function (p) { metrics.record(PROTOCOL, 'bytesOut', packetBytes(p)); });
 
+    // Every protocol message goes through the handler.
     socket.on('message', function (raw, reply) {
-      if (typeof reply !== 'function') reply = function () {};
-      const reason = format.validateMessage(raw);
-      if (reason) return reply(format.error(raw && raw.id, reason));
-      if (raw.from !== user) return reply(format.error(raw.id, 'from must be your own name'));
-
-      const msg = format.cleanMessage(raw);
-      const result = store.add(msg);
-      if (!result.duplicate) metrics.record(PROTOCOL, 'messagesIn', 1);
-      reply(format.ack(msg.id));
+      currentUser = user;
+      currentReply = typeof reply === 'function' ? reply : null;
+      try {
+        handler.handle(raw, user);
+      } finally {
+        currentUser = null;
+        currentReply = null;
+      }
     });
 
     // Reconnect / protocol switch: send everything after the phone's lastSeq.
