@@ -11,6 +11,15 @@
 (function () {
   'use strict';
 
+  // Open  /?reset  to clear this phone's saved name, history and message numbers.
+  // Needed after the server restarts: its mailboxes start again from seq 1, so a phone
+  // that remembers an older, higher number would ignore every new message.
+  if (new URLSearchParams(location.search).has('reset')) {
+    try { localStorage.clear(); } catch (e) { /* ignore */ }
+    location.replace(location.pathname);
+    return;
+  }
+
   const DEFAULT_CONTACTS = ['jana', 'youssef', 'youssefa', 'shaza'];
   const STATUS_TEXT = { sending: '…', received: '✓', delivered: '✓✓', failed: 'not sent' };
   const RANK = { sending: 0, received: 1, delivered: 2 };
