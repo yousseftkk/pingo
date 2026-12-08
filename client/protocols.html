@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pingo · Protocol test</title>
+  <link rel="stylesheet" href="css/protocols.css">
+</head>
+<body>
+  <!--
+    Protocol test page (Haya's part).
+    A small chat used to demo and measure the two protocols. The main chat UI
+    (contacts, one log per person) is Adam's; it can reuse transport.js and
+    protocol-switch.js exactly as this page does.
+  -->
+  <main class="app">
+    <section id="login" class="card">
+      <h1>Pingo</h1>
+      <p class="muted">Protocol test page</p>
+      <form id="login-form">
+        <label>Your name <input id="me" required maxlength="50" autocomplete="off"></label>
+        <button type="submit">Start</button>
+      </form>
+    </section>
+
+    <section id="chat" hidden>
+      <header class="bar">
+        <div>
+          <strong id="me-label"></strong>
+          <span id="status" class="status offline">offline</span>
+        </div>
+        <a href="stats.html" target="_blank">Stats</a>
+      </header>
+
+      <div id="protocol-switch"></div>
+
+      <label class="to">To <input id="to" required maxlength="50" autocomplete="off" placeholder="name"></label>
+
+      <ol id="log" class="log"></ol>
+
+      <form id="send-form" class="send">
+        <textarea id="text" rows="2" placeholder="Message" required></textarea>
+        <button type="submit">Send</button>
+      </form>
+
+      <details class="card test">
+        <summary>Latency test</summary>
+        <p class="muted">Sends <b>20</b> messages to yourself through the server on the current
+          protocol, and times each round trip. Keep other phones quiet while it runs.</p>
+        <button type="button" id="run-test">Run test</button>
+        <pre id="test-out"></pre>
+      </details>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/transport.js"></script>
+  <script src="js/protocol-switch.js"></script>
+  <script src="js/latency-test.js"></script>
+  <script src="js/protocols-page.js"></script>
+</body>
+</html>

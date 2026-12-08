@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pingo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login: type your name once (remembered on this phone) -->
+  <div id="login">
+    <form id="login-form">
+      <h1>Pingo</h1>
+      <p>Real-time chat on this Wi-Fi</p>
+      <input id="username" placeholder="Your name" autocomplete="off" maxlength="50" required>
+      <button type="submit">Join</button>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <aside id="contacts">
+      <header>
+        <h1>Pingo</h1>
+        <span id="status">offline</span>
+      </header>
+      <div id="toolbar">
+        <select id="protocol" aria-label="Protocol">
+          <option value="websocket">WebSocket</option>
+          <option value="polling">HTTP polling</option>
+        </select>
+        <button id="new-chat" type="button">+ New chat</button>
+      </div>
+      <ul id="contact-list"></ul>
+    </aside>
+    <main id="chat">
+      <header>
+        <button id="back" type="button">&larr;</button>
+        <h2 id="chat-title">Select a chat</h2>
+      </header>
+      <div id="messages"></div>
+      <form id="send-form">
+        <textarea id="text" rows="1" placeholder="Type a message"></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/transport.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>
