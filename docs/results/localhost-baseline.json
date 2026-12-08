@@ -1,0 +1,36 @@
+{
+  "base": "http://localhost:3000",
+  "n": 30,
+  "gapMs": 700,
+  "textChars": 100,
+  "results": [
+    {
+      "protocol": "websocket",
+      "sent": 30,
+      "received": 30,
+      "avgMs": 1,
+      "medianMs": 1,
+      "minMs": 0,
+      "maxMs": 1,
+      "bytesDuringTest": 20480,
+      "bytesPerMessage": 683,
+      "httpRequests": 0,
+      "activeSec": 21,
+      "idleBytesPerSecPerPhone": 0.4
+    },
+    {
+      "protocol": "polling",
+      "sent": 30,
+      "received": 30,
+      "avgMs": 472,
+      "medianMs": 512,
+      "minMs": 9,
+      "maxMs": 936,
+      "bytesDuringTest": 46049,
+      "bytesPerMessage": 1535,
+      "httpRequests": 72,
+      "activeSec": 21,
+      "idleBytesPerSecPerPhone": 390
+    }
+  ]
+}
