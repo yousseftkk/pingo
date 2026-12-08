@@ -1,15 +1,13 @@
-// Pingo Protocol 1 server logic: validate, save through the shared store, ack.
-// Server code gives this module:
-//   store.add(msg, recipients)  -> { duplicate, storedAt }   (server/core/messageStore.js)
-//   store.markReceived(user, seq)  records what a phone has confirmed (cumulative)
-//   deliver(username, msg)      sends an ack or error to a user's socket
-//   getGroupMembers(groupId)    -> array of usernames, or null if the group is unknown
-// Online delivery of the message itself is done by the server from store.on('stored', ...)
+// Pingo Protocol 1 server logic: validate, ack, ignore duplicates, forward.
+// It does not open any sockets itself. The server (Jana's) gives it two functions:
+//   deliver(username, msg)  sends msg to that user if they are online
+//   store.add(msg, to)      saves msg for that receiver (Youssef Ahmad's shared store)
 
 const { validate } = require('./schema');
 
 function createHandler({ store, deliver, getGroupMembers }) {
-  const origin = new Map();    // message id -> username of the sender (for "delivered" acks)
+  const seen = new Set();      // ids already accepted (duplicate check)
+  const origin = new Map();    // message id -> username of the sender
 
   function reject(user, raw, reason) {
     let id = '';
@@ -25,11 +23,11 @@ function createHandler({ store, deliver, getGroupMembers }) {
     const result = validate(raw);
     if (!result.ok) { reject(user, raw, result.reason); return; }
     const msg = result.msg;
+set seq
 
-    // A phone confirming delivery
-    if (msg.type === 'ack') {
+    // A receiver confirming delivery: pass it on to the original sender    if (msg.type === 'ack') {
       if (msg.status === 'delivered') {
-        // cumulative: "this phone has everything up to msg.seq"
+        // cumulative: "this phone has everything up to msg.seq" (Youssef Ahmad's store)
         if (typeof msg.seq === 'number') store.markReceived(user, msg.seq);
         const sender = origin.get(msg.id);
         if (sender) deliver(sender, { type: 'ack', id: msg.id, status: 'delivered' });
@@ -38,12 +36,17 @@ function createHandler({ store, deliver, getGroupMembers }) {
     }
 
     if (msg.type !== 'message' && msg.type !== 'group_message') {
-      return;   // create_group / join_group are handled by Jana's code
+      return;   // group create/join are handled by Jana's code
     }
 
     if (msg.from !== user) { reject(user, raw, 'from does not match your username'); return; }
+  delete msg.seq;  
 
-    delete msg.seq;                       // clients never set seq on messages
+    // Duplicate (the sender resent it): ack again, but do not save or forward twice
+    if (seen.has(msg.id)) {
+      deliver(user, { type: 'ack', id: msg.id, status: 'received' });
+      return;
+    }
 
     // Work out who receives it
     let receivers;
@@ -55,9 +58,14 @@ function createHandler({ store, deliver, getGroupMembers }) {
       receivers = members.filter(function (m) { return m !== msg.from; });
     }
 
+    seen.add(msg.id);
     origin.set(msg.id, msg.from);
-    store.add(msg, receivers);   // if the id was already stored, the store adds nothing
-    // Always send the normal ack, even when it was a duplicate (the sender resent it)
+
+    receivers.forEach(function (r) {
+      store.add(msg, r);       // save first, so it survives even if r is offline
+      deliver(r, msg);         // then send it if r is online
+    });
+
     deliver(user, { type: 'ack', id: msg.id, status: 'received' });
   }
 
