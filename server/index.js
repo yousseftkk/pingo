@@ -1,5 +1,8 @@
 const http = require("http");
 const { Server } = require("socket.io");
+const { createGroup, joinGroup, getGroupInfo } = require("./groups");
+
+const groupRequests = new Map();
 
 const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html" });
@@ -51,7 +54,7 @@ const server = http.createServer((req, res) => {
                     });
 
                     socket.on("message", (msg) => {
-                        console.log("Received:", msg);
+                        console.log("Received:", typeof msg === "string" ? JSON.parse(msg) : msg);
                     });
                 }
             </script>
@@ -79,7 +82,7 @@ io.use((socket, next) => {
 
 // Deliver a protocol message to a user
 function deliver(username, msg) {
-    io.to("user:" + username).emit("message", msg);
+    io.to("user:" + username).emit("message", JSON.stringify(msg));
 }
 
 io.on("connection", (socket) => {
@@ -94,8 +97,97 @@ io.on("connection", (socket) => {
     socket.on("message", (raw) => {
         console.log("Message from", username, raw);
 
-        // Protocol handler will be integrated here.
-        // handle(raw, socket.data.username);
+        let msg;
+
+        try {
+            msg = typeof raw === "string" ? JSON.parse(raw) : raw;
+        } catch {
+            deliver(username, {
+                type: "error",
+                id: "",
+                reason: "invalid JSON"
+            });
+            return;
+        }
+
+        function reject(reason) {
+            deliver(username, {
+                type: "error",
+                id: typeof msg?.id === "string" ? msg.id : "",
+                reason
+            });
+        }
+
+        if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+            return reject("invalid message");
+        }
+
+        if (msg.type !== "create_group" && msg.type !== "join_group") {
+            return reject("message type not integrated yet");
+        }
+
+        if (typeof msg.id !== "string" || !msg.id.trim()) {
+            return reject("invalid message id");
+        }
+
+        if (msg.from !== username) {
+            return reject("from does not match your username");
+        }
+
+        if (msg.type === "create_group") {
+            if (typeof msg.name !== "string" || !msg.name.trim()) {
+                return reject("invalid group name");
+            }
+
+            if (!Array.isArray(msg.members) ||
+                !msg.members.every(m => typeof m === "string" && m.trim())) {
+                return reject("invalid members");
+            }
+        }
+
+        if (msg.type === "join_group" &&
+            typeof msg.groupId !== "string") {
+            return reject("invalid groupId");
+        }
+
+        const key = JSON.stringify([username, msg.id]);
+
+        function acknowledge() {
+            deliver(username, {
+                type: "ack",
+                id: msg.id,
+                status: "received"
+            });
+        }
+
+        if (groupRequests.has(key)) {
+            acknowledge();
+            deliver(username, getGroupInfo(groupRequests.get(key)));
+            return;
+        }
+
+        let group;
+
+        if (msg.type === "create_group") {
+            group = createGroup(username, msg.name, msg.members);
+        } else {
+            group = joinGroup(msg.groupId, username);
+
+            if (!group) {
+                return reject("unknown group: " + msg.groupId);
+            }
+        }
+
+        groupRequests.set(key, group.groupId);
+
+        acknowledge();
+
+        for (const member of group.members) {
+            deliver(member, group);
+        }
+
+        console.log("Group updated:", group);
+        
     });
 
     socket.on("disconnect", (reason) => {
@@ -108,3 +200,4 @@ io.on("connection", (socket) => {
 server.listen(3000, "0.0.0.0", () => {
     console.log("Pingo server running on port 3000");
 });
+
