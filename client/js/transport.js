@@ -1,0 +1,242 @@
+/**
+ * transport.js — the phone side of BOTH protocols, behind one switch.
+ *
+ * The chat page only talks to ChatClient:
+ *     const chat = new ChatClient('haya', { onMessage, onStatus, onAck });
+ *     chat.setProtocol('polling');      // or 'websocket'
+ *     chat.send('malak', 'hello');
+ *
+ * ChatClient owns the rules that are the SAME for both protocols:
+ *   - lastSeq: highest message number received (saved in localStorage), so a
+ *     reload, a reconnect or a protocol switch continues exactly where it stopped.
+ *   - receive(): accepts message seq = lastSeq + 1 only. Older = duplicate
+ *     (ignored). A jump = something is missing, so ask the server again.
+ *   - outbox: messages wait here until the server acks them; on failure they
+ *     are re-sent with the SAME id (the server ignores the repeat).
+ *
+ * The two transport classes only know how to move bytes:
+ *   WebSocketTransport  one open connection; server PUSHES messages.
+ *   PollingTransport    no open connection; phone ASKS every second.
+ */
+(function () {
+  'use strict';
+
+  const POLL_INTERVAL_MS = 1000;
+  const REQUEST_TIMEOUT_MS = 5000;
+  const RETRY_DELAY_MS = 1500;
+
+  /** Unique message id in the team format: username-timestamp-counter. */
+  let idCounter = 0;
+  function newId(user) {
+    idCounter += 1;
+    return user + '-' + Date.now() + '-' + idCounter;
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  /** fetch() that gives up after `ms` (a phone in airplane mode never answers). */
+  function fetchWithTimeout(url, options, ms) {
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, ms);
+    const opts = Object.assign({}, options, { signal: controller.signal });
+    return fetch(url, opts).finally(function () { clearTimeout(timer); });
+  }
+
+  // ======================================================================
+  // Protocol 2: HTTP polling
+  // ======================================================================
+  class PollingTransport {
+    constructor(client) {
+      this.client = client;
+      this.running = false;
+      this.timer = null;
+    }
+
+    start() {
+      this.running = true;
+      this.client.setStatus('connecting');
+      this.poll();
+    }
+
+    stop() {
+      this.running = false;
+      clearTimeout(this.timer);
+    }
+
+    /** "Any new messages for me after lastSeq?" — then wait 1 s and ask again. */
+    async poll() {
+      if (!this.running) return;
+      const url = '/poll/messages?user=' + encodeURIComponent(this.client.user) +
+        '&since=' + this.client.lastSeq;
+      try {
+        const res = await fetchWithTimeout(url, { cache: 'no-store' }, REQUEST_TIMEOUT_MS);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!this.running) return; // switched protocol while waiting
+        this.client.setStatus('online');
+        for (const m of data.messages) this.client.receive(m);
+      } catch (err) {
+        if (this.running) this.client.setStatus('offline');
+      }
+      if (this.running) this.timer = setTimeout(() => this.poll(), POLL_INTERVAL_MS);
+    }
+
+    /** POST one message; resolves when the server acks it. */
+    async sendOne(msg) {
+      const res = await fetchWithTimeout('/poll/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(msg),
+      }, REQUEST_TIMEOUT_MS);
+      const reply = await res.json();
+      if (reply.type === 'error') throw new PermanentError(reply.reason);
+      if (reply.type !== 'ack' || reply.id !== msg.id) throw new Error('no ack');
+      return reply;
+    }
+
+    /** Polling needs no extra ack: the next poll's `since` is the ack. */
+    confirm() {}
+
+    /** Polling re-fetches everything after lastSeq on the next poll anyway. */
+    resync() {}
+  }
+
+  // ======================================================================
+  // Protocol 1: JSON over WebSocket (minimal client; Adam's part)
+  // ======================================================================
+  class WebSocketTransport {
+    constructor(client) {
+      this.client = client;
+      this.socket = null;
+    }
+
+    start() {
+      this.client.setStatus('connecting');
+      // transports: ['websocket'] — never let Socket.IO fall back to its own
+      // HTTP long-polling, or the "WebSocket" numbers would really be polling.
+      this.socket = io({ transports: ['websocket'], auth: { user: this.client.user } });
+      this.socket.on('connect', () => {
+        this.client.setStatus('online');
+        this.resync(); // get anything missed while offline / on the other protocol
+        this.client.flush();
+      });
+      this.socket.on('disconnect', () => this.client.setStatus('offline'));
+      this.socket.on('connect_error', () => this.client.setStatus('offline'));
+      this.socket.on('message', (m) => this.client.receive(m));
+    }
+
+    stop() {
+      if (this.socket) this.socket.disconnect();
+      this.socket = null;
+    }
+
+    sendOne(msg) {
+      return new Promise((resolve, reject) => {
+        if (!this.socket || !this.socket.connected) return reject(new Error('offline'));
+        this.socket.timeout(REQUEST_TIMEOUT_MS).emit('message', msg, (err, reply) => {
+          if (err) return reject(err);
+          if (reply && reply.type === 'error') return reject(new PermanentError(reply.reason));
+          if (!reply || reply.type !== 'ack' || reply.id !== msg.id) return reject(new Error('no ack'));
+          resolve(reply);
+        });
+      });
+    }
+
+    confirm(seq) {
+      if (this.socket && this.socket.connected) this.socket.emit('received', { seq: seq });
+    }
+
+    resync() {
+      if (!this.socket || !this.socket.connected) return;
+      this.socket.emit('sync', { since: this.client.lastSeq }, (list) => {
+        for (const m of list) this.client.receive(m);
+      });
+    }
+  }
+
+  /** The server rejected the message itself (bad format): retrying will not help. */
+  class PermanentError extends Error {}
+
+  // ======================================================================
+  // ChatClient: shared rules + the switch
+  // ======================================================================
+  class ChatClient {
+    constructor(user, handlers) {
+      this.user = user;
+      this.handlers = handlers || {};
+      this.seqKey = 'lastSeq:' + user;
+      this.lastSeq = Number(localStorage.getItem(this.seqKey)) || 0;
+      this.outbox = [];
+      this.flushing = false;
+      this.protocol = null;
+      this.transport = null;
+      this.status = 'offline';
+    }
+
+    /** The WebSocket / Polling switch. Safe to call at any time. */
+    setProtocol(protocol) {
+      if (this.transport) this.transport.stop();
+      this.protocol = protocol === 'polling' ? 'polling' : 'websocket';
+      this.transport = this.protocol === 'polling'
+        ? new PollingTransport(this)
+        : new WebSocketTransport(this);
+      this.transport.start();
+      this.flush();
+    }
+
+    setStatus(status) {
+      if (status === this.status) return;
+      this.status = status;
+      if (this.handlers.onStatus) this.handlers.onStatus(status, this.protocol);
+      if (status === 'online') this.flush();
+    }
+
+    /** Every incoming message from either protocol comes through here. */
+    receive(m) {
+      if (typeof m.seq !== 'number') return;
+      if (m.seq <= this.lastSeq) return;          // already have it -> no duplicate
+      if (m.seq > this.lastSeq + 1) {             // gap -> a message is missing
+        this.transport.resync();                  // ask again from lastSeq (no loss)
+        return;
+      }
+      this.lastSeq = m.seq;
+      localStorage.setItem(this.seqKey, String(this.lastSeq));
+      this.transport.confirm(m.seq);
+      if (this.handlers.onMessage) this.handlers.onMessage(m);
+    }
+
+    /** Queue a message; it is sent (and re-sent) until the server acks it. */
+    send(to, text) {
+      const msg = { type: 'message', id: newId(this.user), from: this.user, to: to, text: text, time: Date.now() };
+      this.outbox.push(msg);
+      this.flush();
+      return msg;
+    }
+
+    /** Send the outbox one message at a time, in order. */
+    async flush() {
+      if (this.flushing) return;
+      this.flushing = true;
+      while (this.outbox.length > 0) {
+        const msg = this.outbox[0];
+        try {
+          await this.transport.sendOne(msg);
+          this.outbox.shift();
+          if (this.handlers.onAck) this.handlers.onAck(msg);
+        } catch (err) {
+          if (err instanceof PermanentError) {
+            this.outbox.shift();
+            if (this.handlers.onReject) this.handlers.onReject(msg, err.message);
+          } else {
+            await sleep(RETRY_DELAY_MS); // offline: try again with the same id
+          }
+        }
+      }
+      this.flushing = false;
+    }
+  }
+
+  window.ChatClient = ChatClient;
+})();
