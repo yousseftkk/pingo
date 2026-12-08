@@ -19,7 +19,7 @@ npm start                          # prints the laptop's Wi-Fi address
 | File | What it does |
 |---|---|
 | `server/protocols/polling.js` | The HTTP routes for Protocol 2 |
-| `server/core/messageStore.js` | Per-user mailboxes with sequence numbers, shared by both protocols |
+| `server/core/messageStore.js` | Per-user mailboxes with sequence numbers, shared by both protocols (tests: `node server/core/messageStore.test.js`) |
 | `server/core/format.js` | Checks every message against the Protocol 1 format |
 | `server/metrics/metrics.js` | Counts connections, messages and bytes, per protocol |
 | `server/metrics/statsRoutes.js` | Pushes stats every 1 s on Socket.IO `/stats`, plus `/api/stats` |
@@ -54,6 +54,10 @@ npm start                          # prints the laptop's Wi-Fi address
   - A jump means something is missing, so the phone asks again from `lastSeq`.
   - Result: **no duplication**, and messages are always shown in order.
 - **The sender retries:** each message waits in an outbox until its `ack` arrives, and is re-sent every 1.5 s with the **same id**. The server remembers which ids it has accepted and stores a retry only once.
+- **Delivered (✓✓) works on both protocols:**
+  - Every confirmation goes through `store.markReceived(user, seq)`: the polling `since`, or the WebSocket delivered ack that carries the phone's new `lastSeq`.
+  - The store then emits `received (user, entries)` with only the newly confirmed messages.
+  - The server sends each original sender `{type:"ack", id, status:"delivered"}`, whichever protocol the receiver uses. A group sender gets one per member.
 - **Offline sync comes free:** a phone back from airplane mode just polls with its old `lastSeq` and gets every missed message in one response, with no refresh.
 - **"Active" means polled recently:** there is no open connection to count, so a polling phone counts as active if it polled in the last 3 s.
 - **Switching protocol mid-chat:**
