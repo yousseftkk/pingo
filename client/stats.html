@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pingo · Live server stats</title>
+  <link rel="stylesheet" href="css/protocols.css">
+</head>
+<body class="stats-page">
+  <!--
+    Live server stats (Haya's part). Open on the laptop (or any phone).
+    Numbers arrive over Socket.IO "/stats" once per second — no reload.
+  -->
+  <main class="wide">
+    <header class="bar">
+      <h1>Live server stats</h1>
+      <span id="live" class="status offline">waiting…</span>
+    </header>
+
+    <section class="tiles">
+      <div class="tile"><div class="label">Active connections</div><div class="value" id="conn-total">–</div>
+        <div class="sub" id="conn-split"></div></div>
+      <div class="tile"><div class="label">Messages / s</div><div class="value" id="msg-rate">–</div>
+        <div class="sub">received by server, last <span class="win"></span> s</div></div>
+      <div class="tile"><div class="label">Data sent</div><div class="value" id="out-rate">–</div>
+        <div class="sub" id="out-total"></div></div>
+      <div class="tile"><div class="label">Data received</div><div class="value" id="in-rate">–</div>
+        <div class="sub" id="in-total"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>Last 60 s</h2>
+      <canvas id="chart" height="140"></canvas>
+      <div class="legend"><span class="k msgs"></span>messages/s <span class="k bytes"></span>KB/s sent</div>
+    </section>
+
+    <section class="card">
+      <h2>WebSocket vs polling</h2>
+      <table>
+        <thead><tr><th></th><th>WebSocket</th><th>Polling</th></tr></thead>
+        <tbody id="compare"></tbody>
+      </table>
+    </section>
+
+    <section class="two">
+      <div class="card">
+        <h2>Connected now</h2>
+        <ul id="users" class="plain"></ul>
+      </div>
+      <div class="card">
+        <h2>Waiting in mailboxes</h2>
+        <p class="muted">Stored but not yet confirmed by the phone (offline phones).</p>
+        <ul id="pending" class="plain"></ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Phone latency tests</h2>
+      <table>
+        <thead><tr><th>Phone</th><th>Protocol</th><th>Samples</th><th>Avg ms</th><th>Min</th><th>Max</th><th>Bytes</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+      <p class="muted">Run from the protocol test page → “Latency test”.</p>
+      <button type="button" id="reset">Reset counters</button>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/stats-page.js"></script>
+</body>
+</html>

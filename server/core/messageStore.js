@@ -1,0 +1,115 @@
+/**
+ * messageStore.js — the ONE place where messages live on the server.
+ *
+ * Why it matters for Protocol 2 (polling):
+ *   Both protocols (WebSocket and polling) read from and write to this store,
+ *   so a phone on WebSocket can talk to a phone on polling, and a phone can
+ *   switch protocol at any moment without losing or repeating a message.
+ *
+ * Design: one "mailbox" per user.
+ *   - Every message delivered to a user gets the NEXT sequence number in that
+ *     user's mailbox: 1, 2, 3, ...  (per user, not global).
+ *   - A phone remembers the highest seq it has received ("lastSeq").
+ *   - To get new messages it asks: "give me everything after lastSeq".
+ *     -> No skip:   the server never deletes a message just because it sent it;
+ *                   it only answers "after lastSeq", so if a reply is lost on
+ *                   Wi-Fi the phone simply asks again with the same lastSeq.
+ *     -> No repeat: the phone ignores any seq <= lastSeq.
+ *
+ * Sender retries: a phone re-sends a message if it got no ack. The store keeps
+ * the ids it has already accepted and ignores the copy (no duplication).
+ *
+ * Malak's SQLite part can replace the in-memory arrays below; the methods
+ * (add / getSince / lastSeq / markReceived) are all the rest of the code uses.
+ */
+const EventEmitter = require('events');
+
+class MessageStore extends EventEmitter {
+  constructor() {
+    super();
+    /** user -> { seq: last seq given out, received: last seq the phone confirmed, items: [] } */
+    this.mailboxes = new Map();
+    /** message id -> result of the first add(), so a retried send is ignored */
+    this.acceptedIds = new Map();
+  }
+
+  /** Get (or create) a user's mailbox. */
+  box(user) {
+    if (!this.mailboxes.has(user)) {
+      this.mailboxes.set(user, { seq: 0, received: 0, items: [] });
+    }
+    return this.mailboxes.get(user);
+  }
+
+  /**
+   * Store a message for its recipient(s).
+   * @param {object} msg         message in the team format {type:"message",id,from,to,text,time}
+   * @param {string[]} [recipients] who gets a copy. Default: [msg.to].
+   *                              (Group chat passes the member list here: one copy per member.)
+   * @returns {{duplicate:boolean, storedAt:number}}
+   */
+  add(msg, recipients) {
+    // Same id seen before -> this is a retry of a message we already accepted.
+    if (this.acceptedIds.has(msg.id)) {
+      return Object.assign({ duplicate: true }, this.acceptedIds.get(msg.id));
+    }
+
+    const storedAt = Date.now();
+    const targets = recipients || [msg.to];
+
+    for (const user of targets) {
+      const box = this.box(user);
+      box.seq += 1;
+      const entry = { seq: box.seq, msg: msg, storedAt: storedAt, deliveredAt: null };
+      box.items.push(entry);
+      // Tell anyone listening (the WebSocket layer pushes it instantly;
+      // polling phones will pick it up on their next poll).
+      this.emit('stored', user, entry);
+    }
+
+    const result = { storedAt: storedAt };
+    this.acceptedIds.set(msg.id, result);
+    return Object.assign({ duplicate: false }, result);
+  }
+
+  /** All entries for `user` with seq > since, oldest first. */
+  getSince(user, since) {
+    const box = this.box(user);
+    // items are already in seq order, so we can start from the right index:
+    // seq n is stored at index n-1.
+    const start = Math.max(0, Math.min(Number(since) || 0, box.items.length));
+    return box.items.slice(start);
+  }
+
+  /** Highest seq in a user's mailbox. */
+  lastSeq(user) {
+    return this.box(user).seq;
+  }
+
+  /**
+   * A phone confirmed it has everything up to `seq`.
+   * (Polling: the `since` value of each poll is this confirmation.
+   *  WebSocket: the phone sends a small "received" event.)
+   */
+  markReceived(user, seq) {
+    const box = this.box(user);
+    const n = Math.min(Number(seq) || 0, box.seq);
+    if (n > box.received) box.received = n;
+  }
+
+  /** Messages stored but not yet confirmed by each user's phone (shown on the stats page). */
+  pendingCounts() {
+    const out = {};
+    for (const [user, box] of this.mailboxes) {
+      out[user] = box.seq - box.received;
+    }
+    return out;
+  }
+
+  /** Convert a stored entry to what goes on the wire: the message plus its seq. */
+  static toWire(entry) {
+    return Object.assign({}, entry.msg, { seq: entry.seq });
+  }
+}
+
+module.exports = MessageStore;

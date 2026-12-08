@@ -1,13 +1,14 @@
 {
   "name": "pingo",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Real-time chat on the same Wi-Fi: laptop server, phone web clients (CSEN 503).",
+  "main": "server/index.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server/index.js",
+    "compare": "node tools/compare-protocols.js"
   },
   "repository": {
     "type": "git",
@@ -22,6 +23,10 @@
   },
   "homepage": "https://github.com/yousseftkk/pingo#readme",
   "dependencies": {
+    "express": "^4.22.3",
     "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
   }
 }
