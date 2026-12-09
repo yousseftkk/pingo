@@ -7,6 +7,20 @@ const path = require('path');
 
 const tmp = path.join(os.tmpdir(), 'pingo-test-' + process.pid + '.db');
 process.env.PINGO_DB = tmp;
+
+// Start from a database made by the FIRST version of db.js (old layout, one account),
+// to check that the upgrade keeps old accounts and adds what is missing.
+{
+  const Database = require('better-sqlite3');
+  const old = new Database(tmp);
+  old.exec(`CREATE TABLE users(username TEXT PRIMARY KEY, password_hash TEXT NOT NULL);
+            CREATE TABLE messages(id TEXT PRIMARY KEY, sender TEXT NOT NULL, receiver TEXT NOT NULL,
+                                  text TEXT NOT NULL, time INTEGER NOT NULL, delivered INTEGER DEFAULT 0);
+            CREATE TABLE mailbox(user TEXT NOT NULL, seq INTEGER NOT NULL, json TEXT NOT NULL,
+                                 stored_at INTEGER NOT NULL, PRIMARY KEY (user, seq));
+            INSERT INTO users VALUES('olduser', 'oldhash');`);
+  old.close();
+}
 const db = require('./db');
 const MessageStore = require('./core/messageStore');
 
@@ -15,6 +29,12 @@ function msg(id, from, to, text) {
 }
 
 try {
+  // ---- upgrade from the old database layout
+  assert.equal(db.getUser('olduser').password_hash, 'oldhash');
+  db.addUser('newuser', 'h');
+  assert.ok(db.getUser('newuser').created_at > 0);
+  console.log('PASS: old chat.db is upgraded, old accounts kept');
+
   // ---- accounts + sessions
   db.addUser('shaza', 'hash');
   assert.equal(db.getUser('shaza').password_hash, 'hash');

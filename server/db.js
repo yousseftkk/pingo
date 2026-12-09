@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS nearfar(
   avg_ms REAL, median_ms REAL, min_ms REAL, max_ms REAL, jitter_ms REAL
 );`);
 
+// The first users table had no created_at column: add it (existing accounts are kept).
+if (!columns('users').includes('created_at')) {
+  db.exec('ALTER TABLE users ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+}
+
 // ------------------------------------------------------- prepared statements
 const q = {
   addUser:      db.prepare('INSERT INTO users(username,password_hash,created_at) VALUES(?,?,?)'),
