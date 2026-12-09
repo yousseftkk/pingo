@@ -15,6 +15,8 @@
     th:first-child, td:first-child, td:nth-child(2) { text-align: left; }
     #bar { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; }
     #bar div { height: 100%; width: 0; background: #4a6cf7; }
+    #out { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .table-wrap { overflow-x: auto; }
   </style>
 </head>
 <body>
@@ -57,10 +59,10 @@
     <section class="card">
       <h2>Saved results</h2>
       <p class="muted">Stored in the server database (table <code>nearfar</code>). Copy these into the PDF.</p>
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr><th>Time</th><th>Place</th><th>Path</th><th>Recv</th><th>Avg</th><th>Median</th><th>Min</th><th>Max</th><th>Jitter</th></tr></thead>
         <tbody id="results"></tbody>
-      </table>
+      </table></div>
     </section>
   </main>
 
