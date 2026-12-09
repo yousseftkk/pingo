@@ -11,7 +11,7 @@
       "avgMs": 1,
       "medianMs": 1,
       "minMs": 0,
-      "maxMs": 1,
+      "maxMs": 3,
       "bytesDuringTest": 20480,
       "bytesPerMessage": 683,
       "httpRequests": 0,
@@ -22,15 +22,15 @@
       "protocol": "polling",
       "sent": 30,
       "received": 30,
-      "avgMs": 472,
-      "medianMs": 512,
-      "minMs": 9,
-      "maxMs": 936,
-      "bytesDuringTest": 46049,
-      "bytesPerMessage": 1535,
+      "avgMs": 456,
+      "medianMs": 504,
+      "minMs": 2,
+      "maxMs": 913,
+      "bytesDuringTest": 48425,
+      "bytesPerMessage": 1614,
       "httpRequests": 72,
       "activeSec": 21,
-      "idleBytesPerSecPerPhone": 390
+      "idleBytesPerSecPerPhone": 423
     }
   ]
 }
