@@ -1,0 +1,70 @@
+// db.test.js — Shaza's part: SQLite persistence of the message store.
+// Run: node server/db.test.js   (uses a temporary database file, not chat.db)
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = path.join(os.tmpdir(), 'pingo-test-' + process.pid + '.db');
+process.env.PINGO_DB = tmp;
+const db = require('./db');
+const MessageStore = require('./core/messageStore');
+
+function msg(id, from, to, text) {
+  return { type: 'message', id: id, from: from, to: to, text: text, time: Date.now() };
+}
+
+try {
+  // ---- accounts + sessions
+  db.addUser('shaza', 'hash');
+  assert.equal(db.getUser('shaza').password_hash, 'hash');
+  assert.throws(() => db.addUser('shaza', 'x'));            // username is a PRIMARY KEY
+  db.addSession('tok-1', 'shaza');
+  assert.equal(db.getSessionUser('tok-1'), 'shaza');
+  db.deleteSession('tok-1');
+  assert.equal(db.getSessionUser('tok-1'), null);
+  console.log('PASS: accounts and sessions');
+
+  // ---- messages are written to disk
+  const store1 = new MessageStore(db);
+  store1.add(msg('a-1', 'jana', 'shaza', 'hi'));
+  store1.add(msg('a-2', 'jana', 'shaza', 'are you there?'));
+  assert.equal(store1.add(msg('a-2', 'jana', 'shaza', 'are you there?')).duplicate, true);
+  store1.markReceived('shaza', 1);
+  console.log('PASS: store writes through to SQLite, duplicate id ignored');
+
+  // ---- "server restart": a brand-new store reads everything back
+  const store2 = new MessageStore(db);
+  assert.equal(store2.lastSeq('shaza'), 2);
+  assert.deepEqual(store2.getSince('shaza', 0).map(e => e.msg.text), ['hi', 'are you there?']);
+  assert.equal(store2.add(msg('a-2', 'jana', 'shaza', 'are you there?')).duplicate, true);
+  assert.equal(store2.pendingCounts().shaza, 1);             // confirmed 1 of 2
+  console.log('PASS: restart keeps mailboxes, seq numbers and seen ids');
+
+  // ---- seq continues after the restart (a phone with lastSeq 2 gets 3, not 1)
+  store2.add(msg('a-3', 'jana', 'shaza', 'after restart'));
+  assert.deepEqual(store2.getSince('shaza', 2).map(e => e.seq), [3]);
+  console.log('PASS: seq numbers continue after a restart');
+
+  // ---- group message: one row, one mailbox copy per member
+  const g = { type: 'group_message', id: 'g-1', from: 'jana', groupId: 'team', text: 'all', time: Date.now() };
+  store2.add(g, ['shaza', 'youssef', 'shaza']);              // repeated member -> one copy
+  assert.equal(store2.lastSeq('shaza'), 4);
+  assert.equal(store2.lastSeq('youssef'), 1);
+  console.log('PASS: group message stored once per member');
+
+  // ---- history: only what I sent or received
+  store2.add(msg('b-1', 'shaza', 'jana', 'yes!'));
+  store2.add(msg('c-1', 'youssef', 'jana', 'private'));
+  const withJana = db.historyWith('shaza', 'jana').map(m => m.id);
+  assert.deepEqual(withJana, ['a-1', 'a-2', 'a-3', 'b-1']);
+  assert.deepEqual(db.historyWith('shaza', 'team').map(m => m.id), ['g-1']);
+  assert.ok(!db.historyAll('shaza').some(m => m.id === 'c-1')); // other people's chat hidden
+  assert.equal(db.historyAll('shaza').length, 5);
+  console.log('PASS: history shows only my own conversations');
+
+  console.log('All database tests passed!');
+} finally {
+  db.raw.close();
+  for (const f of [tmp, tmp + '-wal', tmp + '-shm']) { try { fs.unlinkSync(f); } catch (e) { /* gone */ } }
+}
