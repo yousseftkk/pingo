@@ -134,6 +134,8 @@ h1, h2, h3, h4 { margin: 0; }
   background: linear-gradient(135deg, hsl(var(--hue) 70% 66%), hsl(calc(var(--hue) + 35) 68% 54%));
   box-shadow: 0 0 0 2px var(--glass-edge), 0 6px 14px hsl(var(--hue) 60% 50% / .3);
 }
+.avatar.group { background: linear-gradient(135deg, #8d97ad, #5f6b86); box-shadow: 0 0 0 2px var(--glass-edge), 0 6px 14px rgba(70, 80, 110, .28); }
+.avatar svg { width: 56%; height: 56%; display: block; }
 #chat-avatar { width: 40px; height: 40px; font-size: 16px; }
 
 /* ---------- chat ---------- */
