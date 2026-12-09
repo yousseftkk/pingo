@@ -70,11 +70,23 @@
       clearTimeout(this.timer);
     }
 
-    /** "Any new messages for me after lastSeq?" — then wait 1 s and ask again. */
+    /** Last delivered-receipt number this phone has (the ✓✓ cursor, like lastSeq). */
+    get lastReceipt() {
+      return Number(localStorage.getItem('lastReceipt:' + this.client.user)) || 0;
+    }
+
+    set lastReceipt(n) {
+      localStorage.setItem('lastReceipt:' + this.client.user, String(n));
+    }
+
+    /**
+     * "Any new messages for me after lastSeq? Any ✓✓ for my messages after
+     * lastReceipt?" — then wait 1 s and ask again.
+     */
     async poll() {
       if (!this.running) return;
       const url = '/poll/messages?user=' + encodeURIComponent(this.client.user) +
-        '&since=' + this.client.lastSeq;
+        '&since=' + this.client.lastSeq + '&receipts=' + this.lastReceipt;
       try {
         const res = await fetchWithTimeout(url, { cache: 'no-store', headers: this.client.authHeaders() }, REQUEST_TIMEOUT_MS);
         if (res.status === 401) { this.running = false; this.client.authFailed(); return; }
@@ -83,6 +95,14 @@
         if (!this.running) return; // switched protocol while waiting
         this.client.setStatus('online');
         for (const m of data.messages) this.client.receive(m);
+
+        // ✓✓: ids of my own messages the receiver now has. Move the cursor
+        // first (the next poll confirms these), then tell the page. A repeat
+        // is possible after a lost response; the page ignores repeats.
+        if (typeof data.lastReceipt === 'number') this.lastReceipt = data.lastReceipt;
+        if (Array.isArray(data.delivered) && data.delivered.length > 0 && this.client.handlers.onDelivered) {
+          this.client.handlers.onDelivered(data.delivered);
+        }
       } catch (err) {
         if (this.running) this.client.setStatus('offline');
       }

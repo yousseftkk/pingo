@@ -16,7 +16,15 @@
 (function () {
   'use strict';
 
-  const DEFAULT_CONTACTS = ['jana', 'youssef', 'youssefahmad', 'shaza'];
+  // Open  /?reset  to clear this phone's saved name, history and message numbers.
+  // Needed after the server restarts: its mailboxes start again from seq 1, so a phone
+  // that remembers an older, higher number would ignore every new message.
+  if (new URLSearchParams(location.search).has('reset')) {
+    try { localStorage.clear(); } catch (e) { /* ignore */ }
+    location.replace(location.pathname);
+    return;
+  }
+
   const STATUS_TEXT = { sending: '…', received: '✓', delivered: '✓✓', failed: 'not sent' };
   const RANK = { sending: 0, received: 1, delivered: 2 };
 
@@ -25,7 +33,7 @@
   let me = null;          // my username
   let token = null;       // login token from the server (Shaza)
   let chat = null;        // ChatClient
-  let groups = {};
+  let groups = {};        // groupId -> { groupId, name, members } (from the server's group_info)
   let contacts = [];      // usernames (or group ids) I can chat with
   let logs = {};          // contact -> array of { id, from, text, time, status? }
   let unread = {};        // contact -> unread count
@@ -42,16 +50,11 @@
     } catch (e) { /* storage full or blocked: the chat still works */ }
   }
   function load() {
-    try {
-      groups = JSON.parse(localStorage.getItem(key('groups'))) || {};
-    } catch (e) {
-      groups = {};
-    }
+    try { groups = JSON.parse(localStorage.getItem(key('groups'))) || {}; } catch (e) { groups = {}; }
     try { logs = JSON.parse(localStorage.getItem(key('logs'))) || {}; } catch (e) { logs = {}; }
     try { contacts = JSON.parse(localStorage.getItem(key('contacts'))) || []; } catch (e) { contacts = []; }
     // The page was closed while sending: those messages were never confirmed.
     Object.keys(logs).forEach(c => logs[c].forEach(m => { if (m.status === 'sending') m.status = 'failed'; }));
-    DEFAULT_CONTACTS.forEach(addContact);
     contacts = contacts.filter(c => c !== me);
     contacts.forEach(c => { if (!logs[c]) logs[c] = []; unread[c] = 0; });
   }
@@ -140,14 +143,28 @@
     return null;
   }
 
+  // Speed numbers for the info panel (this page session only): how long each tick took
+  const sentAt = {};
+  const speed = { received: [], delivered: [] };
+  function fmtMs(ms) { return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s'; }
+  function speedText(list) {
+    if (!list.length) return '\u2013';
+    const avg = list.reduce((a, b) => a + b, 0) / list.length;
+    return fmtMs(list[list.length - 1]) + ' (' + fmtMs(avg) + ')';
+  }
+
   function setStatus(id, status) {
     const m = findMessage(id);
     if (!m || m.from !== me) return;
     if ((RANK[status] || 0) <= (RANK[m.status] || 0) && m.status !== 'failed') return; // never go backwards
+    if (sentAt[id] && speed[status]) speed[status].push(Date.now() - sentAt[id]);
     m.status = status;
     save();
     render();
   }
+
+  // a group's display name (groups are filed under their id)
+  function labelOf(c) { return groups[c] ? groups[c].name : c; }
 
   function onIncoming(m) {
     if (m.type === 'group_info') {
@@ -158,7 +175,6 @@
       if (current === m.groupId) openChat(current);
       return;
     }
-
     if (m.type !== 'message' && m.type !== 'group_message') return;
     // private chat: filed under the sender; group message: under the group id
     const contact = m.type === 'group_message' ? m.groupId : m.from;
@@ -178,6 +194,7 @@
   function sendText(text) {
     if (!current || text.length === 0) return;
     const msg = groups[current] ? chat.sendGroup(current, text) : chat.send(current, text);            // same id is re-sent until the server acks
+    sentAt[msg.id] = Date.now();
     logs[current].push({ id: msg.id, from: me, text: msg.text, time: msg.time, status: 'sending' });
     save();
     render();
@@ -208,11 +225,9 @@
       onAuthFail: () => logout('Please log in again.'),
       onMessage: onIncoming,
       onAck: msg => setStatus(msg.id, 'received'),
+      onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
       onReject: (msg, reason) => {
-        if (msg.type === 'create_group' || msg.type === 'join_group') {
-          alert(reason);
-          return;
-        }
+        if (msg.type === 'create_group' || msg.type === 'join_group') { alert(reason); return; }
         const m = findMessage(msg.id);
         if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
       },
@@ -220,6 +235,7 @@
         const el = $('status');
         el.textContent = status + ' · ' + protocol;
         el.className = status;
+        renderInfo();
         hookSocket();
       },
     });
@@ -232,15 +248,46 @@
   }
 
   // ---------- drawing ----------
+  // Same name -> same colour, so a contact always looks the same.
+  // Groups get a two-people icon instead of a letter.
+  const GROUP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.2a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6zm6.4-.6a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4zM9 13c-2.9 0-6.2 1.5-6.2 3.9V19h12.4v-2.1C15.2 14.5 11.9 13 9 13zm6.4.2c-.4 0-.8 0-1.2.1 1.2.9 2 2 2 3.6V19h5v-2c0-2.2-3-3.8-5.8-3.8z" fill="currentColor"/></svg>';
+  function paintAvatar(el, name, isGroup) {
+    let n = 0;
+    for (const ch of name) n = (n * 31 + ch.charCodeAt(0)) % 360;
+    el.style.setProperty('--hue', n);
+    el.classList.toggle('group', !!isGroup);
+    if (isGroup) el.innerHTML = GROUP_ICON;
+    else el.textContent = name.charAt(0).toUpperCase();
+  }
+
   function renderContacts() {
     const list = $('contact-list');
     list.innerHTML = '';
+    if (!contacts.length) {
+      const hint = document.createElement('li');
+      hint.className = 'hint';
+      hint.textContent = 'No chats yet. Tap + New chat and type a username.';
+      list.appendChild(hint);
+    }
     contacts.forEach(c => {
       const li = document.createElement('li');
       if (c === current) li.className = 'active';
+      const av = document.createElement('span');
+      av.className = 'avatar';
+      paintAvatar(av, labelOf(c), !!groups[c]);
+      const info = document.createElement('div');
+      info.className = 'info';
       const name = document.createElement('span');
-      name.textContent = groups[c] ? groups[c].name : c;
-      li.appendChild(name);
+      name.className = 'name';
+      name.textContent = labelOf(c);
+      const last = (logs[c] || []).slice(-1)[0];
+      const prev = document.createElement('span');
+      prev.className = 'preview';
+      prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
+      info.appendChild(name);
+      info.appendChild(prev);
+      li.appendChild(av);
+      li.appendChild(info);
       if (unread[c] > 0) {
         const b = document.createElement('span');
         b.className = 'badge';
@@ -252,13 +299,30 @@
     });
   }
 
+  const shown = {};   // how many messages of each chat were already on screen (only new ones animate)
+
   function renderMessages() {
     const box = $('messages');
     box.innerHTML = '';
-    if (!current) return;
-    logs[current].forEach(m => {
+    if (!current) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.innerHTML = '<span class="sonar"></span>';
+      e.appendChild(document.createTextNode('Pick someone from the list to start chatting.'));
+      box.appendChild(e);
+      return;
+    }
+    if (!logs[current].length) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.innerHTML = '<span class="sonar"></span>';
+      e.appendChild(document.createTextNode('No messages yet. Say hi to ' + labelOf(current) + '!'));
+      box.appendChild(e);
+    }
+    const seen = shown[current] === undefined ? logs[current].length : shown[current];
+    logs[current].forEach((m, i) => {
       const div = document.createElement('div');
-      div.className = 'msg' + (m.from === me ? ' mine' : '') + (m.status === 'failed' ? ' failed' : '');
+      div.className = (i >= seen ? 'msg pop' : 'msg') + (m.from === me ? ' mine' : '') + (m.status === 'failed' ? ' failed' : '');
       if (m.from !== me && m.group) {
         const who = document.createElement('div');
         who.className = 'who';
@@ -270,21 +334,52 @@
       div.appendChild(body);
       const t = document.createElement('div');
       t.className = 'time';
-      let label = new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      if (m.from === me && m.status) label += '  ' + STATUS_TEXT[m.status];
-      t.textContent = label;
+      t.textContent = new Date(m.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (m.from === me && m.status) {
+        const s = document.createElement('span');
+        s.className = 'tick ' + m.status;
+        s.textContent = STATUS_TEXT[m.status];
+        t.appendChild(s);
+      }
       div.appendChild(t);
       box.appendChild(div);
     });
+    shown[current] = logs[current].length;
     box.scrollTop = box.scrollHeight;
   }
 
-  function render() { renderContacts(); renderMessages(); }
+  function renderInfo() {
+    const body = document.querySelector('#info .info-body');
+    const empty = document.querySelector('#info .info-empty');
+    body.hidden = !current;
+    empty.hidden = !!current;
+    if (!current) return;
+    paintAvatar($('info-avatar'), labelOf(current), !!groups[current]);
+    $('info-name').textContent = labelOf(current);
+    const g = groups[current];
+    $('info-group').hidden = !g;
+    if (g) {
+      $('info-members').textContent = g.members.join(', ');
+      $('info-gid').value = g.groupId;
+    }
+    $('info-conn').textContent = $('status').textContent;
+    const log = logs[current] || [];
+    $('info-sent').textContent = log.filter(m => m.from === me).length;
+    $('info-recv').textContent = log.filter(m => m.from !== me).length;
+    $('info-deliv').textContent = log.filter(m => m.from === me && m.status === 'delivered').length;
+    $('info-rtt').textContent = speedText(speed.received);
+    $('info-e2e').textContent = speedText(speed.delivered);
+  }
+
+  function render() { renderContacts(); renderMessages(); renderInfo(); }
 
   function openChat(c) {
     current = c;
     unread[c] = 0;
-    $('chat-title').textContent = groups[c] ? groups[c].name : c;
+    $('chat-title').textContent = labelOf(c);
+    $('chat-avatar').hidden = false;
+    $('info-btn').hidden = false;
+    paintAvatar($('chat-avatar'), labelOf(c), !!groups[c]);
     $('app').classList.add('in-chat');
     render();
     loadHistory(c);     // old messages of this chat (Shaza)
@@ -322,7 +417,27 @@
       $('send-form').requestSubmit();
     }
   });
-  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat'); render(); };
+  // Light / dark switch (the choice is remembered on this phone)
+  function paintThemeButton() {
+    $('theme').textContent = document.documentElement.dataset.theme === 'dark' ? '\u2600' : '\u263E';   // sun / moon
+  }
+  $('theme').onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('pingo-theme', next); } catch (e) {}
+    paintThemeButton();
+  };
+  paintThemeButton();
+
+  // Chat details are optional: open them from the chat header, close with x / Esc / back
+  function showInfo(open) { $('app').classList.toggle('show-info', open); renderInfo(); }
+  $('info-btn').onclick = () => showInfo(!$('app').classList.contains('show-info'));
+  $('chat-avatar').onclick = $('chat-title').onclick = () => { if (current) showInfo(!$('app').classList.contains('show-info')); };
+  $('info-close').onclick = () => showInfo(false);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') showInfo(false); });
+  $('app').addEventListener('click', e => { if (e.target === $('app')) showInfo(false); });   // tap on the dimmed area (phone)
+
+  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; render(); };
   $('new-chat').onclick = () => {
     const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
     if (name) { addContact(name); save(); openChat(name); }
@@ -330,40 +445,21 @@
   $('new-group').onclick = () => {
     const name = (prompt('Group name:') || '').trim();
     if (!name) return;
-
-    const input = prompt(
-      'Member usernames, separated by commas:',
-      DEFAULT_CONTACTS.filter(u => u !== me).join(', ')
-    );
-
+    const input = prompt('Member usernames, separated by commas:', '');
     if (input === null) return;
-
-    const members = input.split(',')
-      .map(m => m.trim().toLowerCase())
-      .filter(Boolean);
-
+    const members = input.split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
     chat.createGroup(name, members);
   };
-
   $('join-group').onclick = () => {
     const id = (prompt('Enter group ID:') || '').trim();
     if (id) chat.joinGroup(id);
   };
-
-  $('group-details').onclick = () => {
-    const group = groups[current];
-
-    if (!group) {
-      alert('Select a group first.');
-      return;
-    }
-
-    prompt(
-      'Group: ' + group.name +
-      '\nMembers: ' + group.members.join(', ') +
-      '\nCopy this group ID:',
-      group.groupId
-    );
+  $('info-copy').onclick = () => {
+    const box = $('info-gid');
+    box.select();
+    try { navigator.clipboard.writeText(box.value); } catch (e) { document.execCommand('copy'); }
+    $('info-copy').textContent = 'Copied';
+    setTimeout(() => { $('info-copy').textContent = 'Copy'; }, 1500);
   };
 
   $('protocol').onchange = e => {

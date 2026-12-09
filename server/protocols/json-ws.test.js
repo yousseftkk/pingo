@@ -41,10 +41,11 @@ function setup() {
   assert.strictEqual(sent.youssef[1].status, 'received');
   console.log('2 duplicate: one copy, re-acked:  ok');
 
-  // 3. Receiver confirms delivery: the sender is told
-  h.handle({ type: 'ack', id: 'youssef-1-1', status: 'delivered' }, 'jana');
-  assert.deepStrictEqual(sent.youssef[2], { type: 'ack', id: 'youssef-1-1', status: 'delivered' });
-  console.log('3 delivered ack forwarded:       ok');
+  // 3. Receiver confirms delivery: the handler only records it in the store (the store event tells the sender)
+  const before = sent.youssef.length;
+  h.handle({ type: 'ack', id: 'youssef-1-1', status: 'delivered', seq: 1 }, 'jana');
+  assert.strictEqual(sent.youssef.length, before);
+  console.log('3 delivered ack -> markReceived:  ok');
 }
 
 // 4. Invalid message: error, nothing stored
@@ -83,13 +84,13 @@ function setup() {
   console.log('7 client seq stripped:           ok');
 }
 
-// 8. Delivered ack with seq calls markReceived and still tells the sender
+// 8. Delivered ack with seq calls markReceived; one without seq is ignored
 {
-  const { h, sent, marks } = setup();
-  h.handle({ type: 'message', id: 'youssef-5-1', from: 'youssef', to: 'jana', text: 'hi', time: 1 }, 'youssef');
+  const { h, marks } = setup();
   h.handle({ type: 'ack', id: 'youssef-5-1', status: 'delivered', seq: 7 }, 'jana');
+  h.handle({ type: 'ack', id: 'youssef-5-2', status: 'delivered' }, 'jana');
+  h.handle({ type: 'ack', id: 'youssef-5-3', status: 'received', seq: 9 }, 'jana');
   assert.deepStrictEqual(marks, [{ user: 'jana', seq: 7 }]);
-  assert.deepStrictEqual(sent.youssef[1], { type: 'ack', id: 'youssef-5-1', status: 'delivered' });
   console.log('8 delivered ack with seq:        ok');
 }
 

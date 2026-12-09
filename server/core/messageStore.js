@@ -124,17 +124,24 @@ class MessageStore extends EventEmitter {
   }
 
   /**
-   * A phone confirmed it has everything up to `seq`.
+   * A phone confirmed it has everything up to `seq` (cumulative).
    * (Polling: the `since` value of each poll is this confirmation.
-   *  WebSocket: the phone sends a small "received" event.)
+   *  WebSocket: the phone's delivered ack carries its new lastSeq.)
+   *
+   * Emits  'received' (user, entries)  with ONLY the newly confirmed entries,
+   * so the server can tell each original sender "delivered" (✓✓) no matter
+   * which protocol the receiver uses. A seq that is lower than what we already
+   * have, or higher than the mailbox, confirms nothing new and emits nothing.
    */
   markReceived(user, seq) {
     const box = this.box(user);
     const n = Math.min(Number(seq) || 0, box.seq);
-    if (n > box.received) {
-      box.received = n;
-      if (this.db) this.db.setReceived(user, n);
-    }
+    if (n <= box.received) return;
+    // seq k is stored at index k-1, so entries (received, n] are items[received .. n-1]
+    const entries = box.items.slice(box.received, n);
+    box.received = n;
+    if (this.db) this.db.setReceived(user, n);   // Shaza: remembered across restarts
+    this.emit('received', user, entries);
   }
 
   /** Messages stored but not yet confirmed by each user's phone (shown on the stats page). */

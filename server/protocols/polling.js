@@ -6,12 +6,18 @@
  *
  * Routes (all bodies are JSON, UTF-8):
  *
- *   GET  /poll/messages?user=<name>&since=<lastSeq>
- *        -> 200 { type: "messages", messages: [ {...message, seq}, ... ], lastSeq: <n> }
+ *   GET  /poll/messages?user=<name>&since=<lastSeq>&receipts=<lastReceipt>
+ *        -> 200 { type: "messages", messages: [ {...message, seq}, ... ], lastSeq: <n>,
+ *                 delivered: ["<id>", ...], lastReceipt: <r> }
  *        Each message is the Protocol 1 message plus "seq" (its number in the
  *        recipient's mailbox).
  *        "since" = the highest seq this phone already has. It doubles as an ACK:
  *        by asking for "after 12" the phone tells the server it has 1..12.
+ *        "receipts" works the same way for ✓✓: the server numbers the delivered
+ *        notices for this phone's OWN sent messages (1, 2, 3...), returns the
+ *        ids of those after <lastReceipt> in "delivered", and forgets the ones
+ *        the phone has confirmed. "delivered" is left out when it is empty, and
+ *        both fields are left out if the phone did not send "receipts".
  *
  *   POST /poll/send      body: { type:"message", id, from, to, text, time }
  *        -> 200 { type: "ack", id, status: "received" }
@@ -101,6 +107,38 @@ function createPollingRouter(deps) {
     next();
   });
 
+  // ------------------------------------------------------ delivered receipts
+  // A WebSocket sender gets its "delivered" ack pushed at once. A polling
+  // sender has no open connection, so its receipts wait here and ride along
+  // with its next poll.  sender -> { n: last receipt number, items: [{ n, id }] }
+  const receipts = new Map();
+
+  // The store tells us whenever any phone (either protocol) confirms messages.
+  store.on('received', function (user, entries) {
+    for (const e of entries) {
+      const sender = e.msg.from;
+      if (!receipts.has(sender)) receipts.set(sender, { n: 0, items: [] });
+      const r = receipts.get(sender);
+      r.n += 1;
+      r.items.push({ n: r.n, id: e.msg.id }); // a group message gives one per member
+    }
+  });
+
+  /** Receipts for `user` after `after`; the ones up to `after` are confirmed and dropped. */
+  function takeReceipts(user, after) {
+    const r = receipts.get(user);
+    if (!r) return { delivered: [], lastReceipt: 0 };
+    // After a server restart these numbers start again from 1 while the phone
+    // still has its old, higher cursor: move the waiting receipts above it so
+    // they are not mistaken for already-confirmed ones (Shaza).
+    if (after > r.n) {
+      for (const x of r.items) x.n += after;
+      r.n += after;
+    }
+    r.items = r.items.filter(function (x) { return x.n > after; });
+    return { delivered: r.items.map(function (x) { return x.id; }), lastReceipt: r.n };
+  }
+
   // ---------------------------------------------------------------- receive
   router.get('/messages', function (req, res) {
     const user = getUser(req);
@@ -125,11 +163,21 @@ function createPollingRouter(deps) {
     }
     metrics.record(PROTOCOL, 'messagesOut', entries.length);
 
-    res.json({
+    const body = {
       type: 'messages',
       messages: entries.map(MessageStore.toWire),
       lastSeq: store.lastSeq(user),
-    });
+    };
+
+    // ✓✓ for this phone's own messages (only for phones that ask for receipts).
+    if (req.query.receipts !== undefined) {
+      const after = Math.max(0, parseInt(req.query.receipts, 10) || 0);
+      const r = takeReceipts(user, after);
+      if (r.delivered.length > 0) body.delivered = r.delivered;
+      body.lastReceipt = r.lastReceipt;
+    }
+
+    res.json(body);
   });
 
   // ------------------------------------------------------------------- send
