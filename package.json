@@ -8,7 +8,9 @@
   },
   "scripts": {
     "start": "node server/index.js",
-    "compare": "node tools/compare-protocols.js"
+    "compare": "node tools/compare-protocols.js",
+    "test": "node server/db.test.js && node server/groups.test.js && node server/protocols/schema.test.js && node server/protocols/json-ws.test.js",
+    "check:sync": "node tools/check-accounts-sync.js"
   },
   "repository": {
     "type": "git",
@@ -23,6 +25,8 @@
   },
   "homepage": "https://github.com/yousseftkk/pingo#readme",
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
     "express": "^4.22.3",
     "socket.io": "^4.8.4"
   },
