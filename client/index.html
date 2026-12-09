@@ -2,15 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2b4bff">
   <title>Pingo</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/png" href="favicon-64.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Apply the saved theme before the page draws (no flash). Default: the phone's own setting.
+    try {
+      var t = localStorage.getItem('pingo-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <!-- Login: type your name once (remembered on this phone) -->
   <div id="login">
     <form id="login-form">
+      <div class="logo"><img src="icon-192.png" alt="" width="84" height="84"></div>
       <h1>Pingo</h1>
       <p>Real-time chat on this Wi-Fi</p>
       <input id="username" placeholder="Your name" autocomplete="off" maxlength="50" required>
@@ -21,8 +31,11 @@
   <div id="app" hidden>
     <aside id="contacts">
       <header>
-        <h1>Pingo</h1>
-        <span id="status">offline</span>
+        <h1><img src="icon-192.png" alt="" width="34" height="34">Pingo</h1>
+        <div class="head-right">
+          <span id="status">offline</span>
+          <button id="theme" type="button" aria-label="Switch between light and dark mode"></button>
+        </div>
       </header>
       <div id="toolbar">
         <select id="protocol" aria-label="Protocol">
@@ -35,15 +48,37 @@
     </aside>
     <main id="chat">
       <header>
-        <button id="back" type="button">&larr;</button>
+        <button id="back" type="button" aria-label="Back to chats">&#8249;</button>
+        <span id="chat-avatar" class="avatar" hidden></span>
         <h2 id="chat-title">Select a chat</h2>
+        <button id="info-btn" type="button" aria-label="Chat details" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       </header>
       <div id="messages"></div>
       <form id="send-form">
         <textarea id="text" rows="1" placeholder="Type a message"></textarea>
-        <button type="submit">Send</button>
+        <button type="submit" aria-label="Send"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.3 10l12.6 2-12.6 2z" fill="currentColor"/></svg></button>
       </form>
     </main>
+    <aside id="info" aria-label="Chat details">
+      <button id="info-close" type="button" aria-label="Close details">&times;</button>
+      <div class="info-empty">Pick a chat to see its details.</div>
+      <div class="info-body" hidden>
+        <span id="info-avatar" class="avatar"></span>
+        <h3 id="info-name"></h3>
+        <p class="info-sub" id="info-conn"></p>
+        <dl>
+          <dt>Messages sent</dt><dd id="info-sent">0</dd>
+          <dt>Messages received</dt><dd id="info-recv">0</dd>
+          <dt>Delivered (&#10003;&#10003;)</dt><dd id="info-deliv">0</dd>
+        </dl>
+        <h4>Speed this session</h4>
+        <dl>
+          <dt>Server reply</dt><dd id="info-rtt">&ndash;</dd>
+          <dt>Delivered after</dt><dd id="info-e2e">&ndash;</dd>
+        </dl>
+        <p class="info-note">Server reply: send until the server confirms (&#10003;). Delivered after: send until the other phone has it (&#10003;&#10003;). Averages are in brackets.</p>
+      </div>
+    </aside>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
