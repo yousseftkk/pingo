@@ -1,0 +1,62 @@
+# Accounts, database and offline sync (Shaza)
+
+Extra feature: **user registration + persistent database storage**, plus the
+transport-layer requirement **instant synchronisation when a phone reconnects**.
+
+| File | What it does |
+|---|---|
+| `server/db.js` | all SQLite code: tables, queries, migration |
+| `server/auth.js` | register, login, logout, history routes; token checks for both protocols |
+| `server/core/messageStore.js` | (shared store) now writes every message to SQLite and reloads it at start-up |
+| `server/groups.js` | (group chat) `useDatabase(db)`: groups are saved and reloaded too |
+| `server/nearfar.js` + `client/near-far.html` | near-vs-far Wi-Fi measurement |
+| `client/index.html`, `client/chat.js` | login / register screen, history loading, log out |
+| `client/js/transport.js` | sends the login token on both protocols |
+| `server/db.test.js`, `tools/check-accounts-sync.js` | tests (`npm test`, `npm run check:sync`) |
+
+## PDF section (bullet points, copy into the report)
+
+### Registration and login
+- Username + password; usernames are lower-case, 2–30 characters (`a-z 0-9 _ . -`), password at least 4 characters.
+- Passwords are never stored: only a **bcrypt hash** (salted, 8 rounds) goes in the `users` table.
+- `POST /login` returns a random **token** (UUID). The token is saved in the `sessions` table, so phones stay logged in after a server restart.
+- The phone keeps the token in `localStorage` and sends it on **both protocols**:
+  WebSocket → `io({ auth: { token } })`; polling → `Authorization: <token>` header.
+- The server takes the username **from the token**, never from what the phone claims, so nobody can send as someone else (`from` must match the login, otherwise an `error`).
+- Wrong user and wrong password give the same answer, so the server does not reveal which names exist.
+- Test tools without a login still work, but only with names that are not registered accounts.
+
+### Database (SQLite, one file `chat.db` on the laptop)
+- `users(username, password_hash)` · `sessions(token, username)`
+- `messages(id PRIMARY KEY, type, sender, receiver, text, time, json)`: one row per message id → a resent message can never be stored twice.
+- `mailbox(user, seq, msg_id)`: each recipient's numbered inbox (seq 1, 2, 3 … per user). A group message is one `messages` row + one `mailbox` row per member.
+- `mailbox_state(user, received)`: how far each phone has confirmed (for the stats page).
+- `groups(group_id, name, members)`: group chats, saved on every create/join, so groups still work after a restart.
+- **Write-through:** the message and all its mailbox rows are saved in **one transaction before the ack is sent**. If saving fails, no ack → the phone retries → no loss.
+- At start-up the in-memory mailboxes are rebuilt from the database, so **seq numbers continue** after a restart (a phone with lastSeq = 12 gets 13, not a new "1" it would ignore).
+- **History** (`GET /history`, `GET /history/:contact`): only messages the user **sent or received**; loaded on login and whenever a chat opens, so a new phone sees the full history.
+
+### Offline sync (no refresh needed)
+- Every message delivered to a user gets the next **seq** in that user's mailbox; the phone remembers the highest seq it has (`lastSeq`).
+- On every (re)connect the phone asks "everything after lastSeq" (`sync` event on WebSocket, the next poll on HTTP) and gets all missed messages in one reply, in order.
+- No loss: the server never deletes a message when it sends it; only the phone's confirmation moves forward.
+- No duplication: the phone ignores seq ≤ lastSeq; the server ignores a message id it already has (also after a restart, ids are reloaded).
+- Socket.IO reconnects by itself (ping every 5 s), so coming back from airplane mode triggers the sync automatically.
+
+### Performance metric: near vs far from the router
+- Page `/near-far.html`: 50 pings phone → laptop → phone, one every 200 ms, timed with the phone's own clock (no clock sync needed). Lost = no answer within 2 s.
+- Reported: received/sent, average, median, min, max and **jitter** (average change between two consecutive pings).
+- Run at **near** (same room), **medium** (next room) and **far** (2+ walls), on WebSocket and HTTP. Results are saved in the `nearfar` table → `docs/results/near-far.md`.
+- Expected: farther away → weaker signal → more Wi-Fi retransmissions → higher and more variable delay (jitter) and possibly lost pings.
+
+## How to explain it in the oral defense (1 minute)
+1. "Accounts: bcrypt hash, token after login; the server trusts the token, not the name the phone sends."
+2. "Every message is saved in SQLite inside one transaction **before** the ack, so an acked message is never lost, even if the laptop restarts."
+3. "Each user has a numbered mailbox. A reconnecting phone asks for everything after its last number: that is the offline sync. Duplicates are blocked by the message-id primary key and by the phone ignoring old seq numbers."
+4. "History only returns what you sent or received; it is loaded on login, so a new phone shows old messages."
+
+## Run the checks
+```
+npm test               # unit tests (database, groups, protocol)
+npm run check:sync     # starts its own server on port 3999 with a temporary DB
+```
