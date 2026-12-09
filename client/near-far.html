@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pingo · Near vs far test</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/protocols.css">
+  <style>
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    .row label { flex: 1; min-width: 140px; }
+    .row input, .row select { width: 100%; padding: 8px; font: inherit; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid #ddd; padding: 4px 6px; text-align: right; }
+    th:first-child, td:first-child, td:nth-child(2) { text-align: left; }
+    #bar { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; }
+    #bar div { height: 100%; width: 0; background: #4a6cf7; }
+  </style>
+</head>
+<body>
+  <!--
+    Near vs far test (Shaza's metric). Stand near the router, press Run, then walk
+    far away (another room / behind walls) and press Run again. Each run sends
+    50 small pings phone -> laptop -> phone and times them with the phone's own clock.
+    Log in on the main page first (the test uses the same login token).
+  -->
+  <main class="app">
+    <section class="card">
+      <h1>Near vs far</h1>
+      <p class="muted" id="who">Checking login…</p>
+
+      <div class="row">
+        <label>Place
+          <select id="place">
+            <option value="near">near (same room as router)</option>
+            <option value="medium">medium (next room)</option>
+            <option value="far">far (2+ walls / end of the house)</option>
+          </select>
+        </label>
+        <label>Distance / note
+          <input id="distance" placeholder="e.g. 2 m, no walls" maxlength="80">
+        </label>
+      </div>
+      <div class="row">
+        <label>Path
+          <select id="protocol">
+            <option value="websocket">WebSocket (open connection)</option>
+            <option value="http">HTTP (new request each time)</option>
+          </select>
+        </label>
+        <button type="button" id="run">Run test (50 pings)</button>
+      </div>
+      <div id="bar"><div></div></div>
+      <pre id="out"></pre>
+    </section>
+
+    <section class="card">
+      <h2>Saved results</h2>
+      <p class="muted">Stored in the server database (table <code>nearfar</code>). Copy these into the PDF.</p>
+      <table>
+        <thead><tr><th>Time</th><th>Place</th><th>Path</th><th>Recv</th><th>Avg</th><th>Median</th><th>Min</th><th>Max</th><th>Jitter</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/near-far.js"></script>
+</body>
+</html>
