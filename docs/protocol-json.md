@@ -74,14 +74,17 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
 - id is the duplicate check across resends. seq is the order and the catch-up position.
 
 ## Delivered ack with seq
-- A phone confirms a received message with
+- A phone confirms received messages with
   `{ "type": "ack", "id": "...", "status": "delivered", "seq": 12 }`.
 - seq on an ack is optional. It is the phone's new lastSeq, and it is cumulative: it means
   "I have every message in my mailbox up to seq 12", so a lost ack is covered by the next one.
 - The phone only accepts the next seq (lastSeq + 1). An id cannot replace this, because in a
   group the same message id has a different seq in each member's mailbox.
-- The server passes a plain delivered ack (without seq) on to the original sender.
-- The server uses seq to record what each phone has received (markReceived). A bad seq is ignored.
+- The server records it (markReceived). The message store then tells each original sender
+  `{ "type": "ack", "id": "<message id>", "status": "delivered" }`, one per newly confirmed
+  message (in a group, one per member). A bad or repeated seq confirms nothing new, so nothing is sent.
+- A phone using HTTP polling sends no ack: the `since` of its next poll is the same confirmation,
+  so the sender is told "delivered" the same way.
 
 ## Rules
 1. The server replies to every valid message with an ack ("received"), even for a repeat.
