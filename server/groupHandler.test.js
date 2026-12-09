@@ -114,3 +114,82 @@ test("Ignore unrelated message types", () => {
     assert.equal(ctx.replies.length, 0);
     assert.equal(ctx.stored.length, 0);
 });
+
+test("Reject invalid group request inputs", () => {
+    const valid = {
+        type: "create_group",
+        id: "validation-test",
+        from: "jana",
+        name: "Valid Group",
+        members: ["shaza"]
+    };
+
+    const invalid = [
+        { id: "" },
+        { id: " ".repeat(5) },
+        { id: "x".repeat(101) },
+        { name: "" },
+        { name: " ".repeat(5) },
+        { name: "x".repeat(101) },
+        { members: "shaza" },
+        { members: [""] },
+        { members: [123] },
+        { members: ["x".repeat(51)] }
+    ];
+
+    for (const fields of invalid) {
+        const ctx = setup();
+
+        handleGroupRequest(
+            { ...valid, ...fields },
+            "jana",
+            ctx.deliver,
+            ctx.store
+        );
+
+        assert.equal(ctx.replies.length, 1);
+        assert.equal(ctx.replies[0].msg.type, "error");
+        assert.equal(ctx.stored.length, 0);
+    }
+});
+
+test("Reject invalid authenticated usernames", () => {
+    for (const username of ["", " jana ", "x".repeat(51)]) {
+        const ctx = setup();
+
+        handleGroupRequest({
+            type: "create_group",
+            id: "invalid-user",
+            from: username,
+            name: "Test Group",
+            members: []
+        }, username, ctx.deliver, ctx.store);
+
+        assert.equal(ctx.replies[0].msg.type, "error");
+        assert.equal(ctx.stored.length, 0);
+    }
+});
+
+test("Joining accepts surrounding whitespace in group ID", () => {
+    const ctx = setup();
+
+    handleGroupRequest({
+        type: "create_group",
+        id: "trim-create",
+        from: "jana",
+        name: "Trim Test",
+        members: []
+    }, "jana", ctx.deliver, ctx.store);
+
+    const groupId = ctx.stored[0].msg.groupId;
+
+    handleGroupRequest({
+        type: "join_group",
+        id: "trim-join",
+        from: "shaza",
+        groupId: " " + groupId + " "
+    }, "shaza", ctx.deliver, ctx.store);
+
+    assert.equal(ctx.replies[1].msg.status, "received");
+    assert.ok(getGroupMembers(groupId).includes("shaza"));
+});
