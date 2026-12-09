@@ -20,6 +20,7 @@
  */
 const MessageStore = require('../core/messageStore');
 const { createHandler } = require('./json-ws');
+const { handleGroupRequest } = require('../groupHandler');
 
 const PROTOCOL = 'websocket';
 
@@ -104,17 +105,29 @@ function attachWebSocketProtocol(io, deps) {
     socket.conn.on('packetCreate', function (p) { metrics.record(PROTOCOL, 'bytesOut', packetBytes(p)); });
 
     // Every protocol message goes through the handler.
-    socket.on('message', function (raw, reply) {
+       socket.on('message', function (raw, reply) {
       currentUser = user;
       currentReply = typeof reply === 'function' ? reply : null;
+
       try {
-        handler.handle(raw, user);
+        let msg;
+
+        try {
+          msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        } catch {
+          handler.handle(raw, user);
+          return;
+        }
+
+        if (!handleGroupRequest(msg, user, deliver, countingStore)) {
+          handler.handle(raw, user);
+        }
       } finally {
         currentUser = null;
         currentReply = null;
       }
     });
-
+      
     // Reconnect / protocol switch: send everything after the phone's lastSeq.
     socket.on('sync', function (data, reply) {
       if (typeof reply !== 'function') return;

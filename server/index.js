@@ -17,6 +17,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 
 const MessageStore = require('./core/messageStore');
+const { getGroupMembers } = require('./groups');
 const Metrics = require('./metrics/metrics');
 const { createPollingRouter } = require('./protocols/polling');
 const { attachWebSocketProtocol } = require('./protocols/websocket');
@@ -46,7 +47,11 @@ app.get('/', function (req, res) { res.redirect('/protocols.html'); });
 app.use('/poll', createPollingRouter({ store: store, metrics: metrics }));
 
 // Protocol 1: WebSocket.
-attachWebSocketProtocol(io, { store: store, metrics: metrics });
+attachWebSocketProtocol(io, {
+    store: store,
+    metrics: metrics,
+    getGroupMembers: getGroupMembers
+});
 
 // Live stats: push over Socket.IO "/stats" + JSON API.
 attachStatsStream(io.of('/stats'), metrics);

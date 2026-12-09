@@ -42,7 +42,9 @@
           <option value="websocket">WebSocket</option>
           <option value="polling">HTTP polling</option>
         </select>
-        <button id="new-chat" type="button">+ New chat</button>
+        <button id="new-chat" type="button">+ Chat</button>
+        <button id="new-group" type="button">+ Group</button>
+        <button id="join-group" type="button">Join</button>
       </div>
       <ul id="contact-list"></ul>
     </aside>
@@ -71,6 +73,13 @@
           <dt>Messages received</dt><dd id="info-recv">0</dd>
           <dt>Delivered (&#10003;&#10003;)</dt><dd id="info-deliv">0</dd>
         </dl>
+        <div id="info-group" hidden>
+          <h4>Group</h4>
+          <p class="info-members" id="info-members"></p>
+          <label class="info-gid">Group ID (share it so others can join)
+            <span class="gid-row"><input id="info-gid" readonly><button id="info-copy" type="button">Copy</button></span>
+          </label>
+        </div>
         <h4>Speed this session</h4>
         <dl>
           <dt>Server reply</dt><dd id="info-rtt">&ndash;</dd>

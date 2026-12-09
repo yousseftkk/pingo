@@ -37,6 +37,9 @@
 const express = require('express');
 const MessageStore = require('../core/messageStore');
 const format = require('../core/format');
+const { handleGroupRequest } = require('../groupHandler');
+const { getGroupMembers } = require('../groups');
+const { validate } = require('./schema');
 
 const PROTOCOL = 'polling';
 
@@ -172,6 +175,70 @@ function createPollingRouter(deps) {
 
   // ------------------------------------------------------------------- send
   router.post('/send', function (req, res) {
+    const body = req.body;
+
+    if (body && ['create_group', 'join_group', 'group_message'].includes(body.type)) {
+      const checked = validate(body);
+
+      if (!checked.ok) {
+        return res.status(400).json(format.error(body.id, checked.reason));
+      }
+
+      const user = body.from;
+
+      if (!user.trim() || user.length > 50 || user !== user.trim()) {
+        return res.status(400).json(format.error(body.id, 'invalid username'));
+      }
+
+      metrics.pollerSeen(user);
+
+      if (body.type === 'create_group' || body.type === 'join_group') {
+        let response;
+
+        handleGroupRequest(body, user, function (recipient, msg) {
+          response = msg;
+        }, {
+          add: function (msg, recipients) {
+            const result = store.add(msg, recipients);
+            if (!result.duplicate) metrics.record(PROTOCOL, 'messagesIn', 1);
+            return result;
+          }
+        });
+
+        return res.status(response.type === 'error' ? 400 : 200).json(response);
+      }
+
+      const members = getGroupMembers(body.groupId);
+
+      if (!members) {
+        return res.status(400).json(format.error(body.id, 'unknown group'));
+      }
+
+      if (!members.includes(user)) {
+        return res.status(400).json(format.error(body.id, 'not a group member'));
+      }
+
+      if (!body.id.trim() || body.id.length > 100 ||
+          body.text.length > format.MAX_TEXT || !Number.isFinite(body.time)) {
+        return res.status(400).json(format.error(body.id, 'invalid group message'));
+      }
+
+      const msg = {
+        type: 'group_message',
+        id: body.id,
+        from: user,
+        groupId: body.groupId,
+        text: body.text,
+        time: body.time
+      };
+
+      const result = store.add(msg, members.filter(m => m !== user));
+
+      if (!result.duplicate) metrics.record(PROTOCOL, 'messagesIn', 1);
+
+      return res.json(format.ack(msg.id));
+    }
+
     const reason = format.validateMessage(req.body);
     if (reason) return res.status(400).json(format.error(req.body && req.body.id, reason));
 

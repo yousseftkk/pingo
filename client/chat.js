@@ -27,6 +27,7 @@
 
   let me = null;          // my username
   let chat = null;        // ChatClient
+  let groups = {};        // groupId -> { groupId, name, members } (from the server's group_info)
   let contacts = [];      // usernames (or group ids) I can chat with
   let logs = {};          // contact -> array of { id, from, text, time, status? }
   let unread = {};        // contact -> unread count
@@ -37,11 +38,13 @@
   const key = what => 'pingo:' + what + ':' + me;
   function save() {
     try {
+      localStorage.setItem(key('groups'), JSON.stringify(groups));
       localStorage.setItem(key('logs'), JSON.stringify(logs));
       localStorage.setItem(key('contacts'), JSON.stringify(contacts));
     } catch (e) { /* storage full or blocked: the chat still works */ }
   }
   function load() {
+    try { groups = JSON.parse(localStorage.getItem(key('groups'))) || {}; } catch (e) { groups = {}; }
     try { logs = JSON.parse(localStorage.getItem(key('logs'))) || {}; } catch (e) { logs = {}; }
     try { contacts = JSON.parse(localStorage.getItem(key('contacts'))) || []; } catch (e) { contacts = []; }
     // The page was closed while sending: those messages were never confirmed.
@@ -86,7 +89,19 @@
     render();
   }
 
+  // a group's display name (groups are filed under their id)
+  function labelOf(c) { return groups[c] ? groups[c].name : c; }
+
   function onIncoming(m) {
+    if (m.type === 'group_info') {
+      groups[m.groupId] = m;
+      addContact(m.groupId);
+      save();
+      render();
+      if (current === m.groupId) openChat(current);
+      return;
+    }
+    if (m.type !== 'message' && m.type !== 'group_message') return;
     // private chat: filed under the sender; group message: under the group id
     const contact = m.type === 'group_message' ? m.groupId : m.from;
     if (!contact || contact === me) return;
@@ -104,7 +119,7 @@
 
   function sendText(text) {
     if (!current || text.length === 0) return;
-    const msg = chat.send(current, text);            // same id is re-sent until the server acks
+    const msg = groups[current] ? chat.sendGroup(current, text) : chat.send(current, text);            // same id is re-sent until the server acks
     sentAt[msg.id] = Date.now();
     logs[current].push({ id: msg.id, from: me, text: msg.text, time: msg.time, status: 'sending' });
     save();
@@ -133,6 +148,7 @@
       onAck: msg => setStatus(msg.id, 'received'),
       onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
       onReject: (msg, reason) => {
+        if (msg.type === 'create_group' || msg.type === 'join_group') { alert(reason); return; }
         const m = findMessage(msg.id);
         if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
       },
@@ -174,16 +190,16 @@
       if (c === current) li.className = 'active';
       const av = document.createElement('span');
       av.className = 'avatar';
-      paintAvatar(av, c);
+      paintAvatar(av, labelOf(c));
       const info = document.createElement('div');
       info.className = 'info';
       const name = document.createElement('span');
       name.className = 'name';
-      name.textContent = c;
+      name.textContent = labelOf(c);
       const last = (logs[c] || []).slice(-1)[0];
       const prev = document.createElement('span');
       prev.className = 'preview';
-      prev.textContent = last ? (last.from === me ? 'You: ' : '') + last.text : 'No messages yet';
+      prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
       info.appendChild(name);
       info.appendChild(prev);
       li.appendChild(av);
@@ -216,7 +232,7 @@
       const e = document.createElement('div');
       e.className = 'empty';
       e.innerHTML = '<span class="sonar"></span>';
-      e.appendChild(document.createTextNode('No messages yet. Say hi to ' + current + '!'));
+      e.appendChild(document.createTextNode('No messages yet. Say hi to ' + labelOf(current) + '!'));
       box.appendChild(e);
     }
     const seen = shown[current] === undefined ? logs[current].length : shown[current];
@@ -254,8 +270,14 @@
     body.hidden = !current;
     empty.hidden = !!current;
     if (!current) return;
-    paintAvatar($('info-avatar'), current);
-    $('info-name').textContent = current;
+    paintAvatar($('info-avatar'), labelOf(current));
+    $('info-name').textContent = labelOf(current);
+    const g = groups[current];
+    $('info-group').hidden = !g;
+    if (g) {
+      $('info-members').textContent = g.members.join(', ');
+      $('info-gid').value = g.groupId;
+    }
     $('info-conn').textContent = $('status').textContent;
     const log = logs[current] || [];
     $('info-sent').textContent = log.filter(m => m.from === me).length;
@@ -270,10 +292,10 @@
   function openChat(c) {
     current = c;
     unread[c] = 0;
-    $('chat-title').textContent = c;
+    $('chat-title').textContent = labelOf(c);
     $('chat-avatar').hidden = false;
     $('info-btn').hidden = false;
-    paintAvatar($('chat-avatar'), c);
+    paintAvatar($('chat-avatar'), labelOf(c));
     $('app').classList.add('in-chat');
     render();
   }
@@ -322,6 +344,26 @@
     const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
     if (name) { addContact(name); save(); openChat(name); }
   };
+  $('new-group').onclick = () => {
+    const name = (prompt('Group name:') || '').trim();
+    if (!name) return;
+    const input = prompt('Member usernames, separated by commas:', '');
+    if (input === null) return;
+    const members = input.split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
+    chat.createGroup(name, members);
+  };
+  $('join-group').onclick = () => {
+    const id = (prompt('Enter group ID:') || '').trim();
+    if (id) chat.joinGroup(id);
+  };
+  $('info-copy').onclick = () => {
+    const box = $('info-gid');
+    box.select();
+    try { navigator.clipboard.writeText(box.value); } catch (e) { document.execCommand('copy'); }
+    $('info-copy').textContent = 'Copied';
+    setTimeout(() => { $('info-copy').textContent = 'Copy'; }, 1500);
+  };
+
   $('protocol').onchange = e => {
     localStorage.setItem('pingo-protocol', e.target.value);
     chat.setProtocol(e.target.value);

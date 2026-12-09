@@ -236,6 +236,41 @@
     }
 
     /** Send the outbox one message at a time, in order. */
+    createGroup(name, members) {
+      return this.queueGroup({
+        type: 'create_group',
+        name: name,
+        members: members
+      });
+    }
+
+    joinGroup(groupId) {
+      return this.queueGroup({
+        type: 'join_group',
+        groupId: groupId
+      });
+    }
+
+    sendGroup(groupId, text) {
+      return this.queueGroup({
+        type: 'group_message',
+        groupId: groupId,
+        text: text,
+        time: Date.now()
+      });
+    }
+
+    queueGroup(fields) {
+      const msg = Object.assign({
+        id: newId(this.user),
+        from: this.user
+      }, fields);
+
+      this.outbox.push(msg);
+      this.flush();
+      return msg;
+    }
+
     async flush() {
       if (this.flushing) return;
       this.flushing = true;
