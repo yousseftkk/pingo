@@ -19,6 +19,12 @@ test('add gives each recipient the next seq', () => {
   assert.deepStrictEqual(s.getSince('b', 1).map((e) => e.msg.text), ['two']);
 });
 
+test('each store has its own boot id (changes at every server start)', () => {
+  const a = new MessageStore(), b = new MessageStore();
+  assert.ok(typeof a.bootId === 'string' && a.bootId.length > 0);
+  assert.notStrictEqual(a.bootId, b.bootId);
+});
+
 test('same id twice is stored once', () => {
   const s = new MessageStore();
   assert.strictEqual(s.add(msg('a-1-1', 'a', 'b', 'x')).duplicate, false);

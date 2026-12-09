@@ -132,6 +132,9 @@ function createPollingRouter(deps) {
     return { delivered: r.items.map(function (x) { return x.id; }), lastReceipt: r.n };
   }
 
+  // Which server run is this? (changes at every restart; the phone resets its numbers if it differs)
+  router.get('/boot', function (req, res) { res.json({ boot: store.bootId }); });
+
   // ---------------------------------------------------------------- receive
   router.get('/messages', function (req, res) {
     const user = getUser(req);
@@ -160,6 +163,7 @@ function createPollingRouter(deps) {
       type: 'messages',
       messages: entries.map(MessageStore.toWire),
       lastSeq: store.lastSeq(user),
+      boot: store.bootId,
     };
 
     // ✓✓ for this phone's own messages (only for phones that ask for receipts).

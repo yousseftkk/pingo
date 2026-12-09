@@ -57,6 +57,15 @@
     start() {
       this.running = true;
       this.client.setStatus('connecting');
+      this.begin();
+    }
+
+    /** First ask which server run this is (reset old numbers if it restarted), then poll. */
+    async begin() {
+      try {
+        const res = await fetchWithTimeout('/poll/boot', { cache: 'no-store' }, REQUEST_TIMEOUT_MS);
+        if (res.ok) this.client.checkBoot((await res.json()).boot);
+      } catch (err) { /* offline: poll() below keeps retrying and checks the boot id again */ }
       this.poll();
     }
 
@@ -87,6 +96,10 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (!this.running) return; // switched protocol while waiting
+        if (this.client.checkBoot(data.boot)) {   // server restarted: numbers were reset, ask again from 0
+          this.timer = setTimeout(() => this.poll(), 0);
+          return;
+        }
         this.client.setStatus('online');
         for (const m of data.messages) this.client.receive(m);
 
@@ -139,8 +152,12 @@
       this.socket = io({ transports: ['websocket'], auth: { user: this.client.user } });
       this.socket.on('connect', () => {
         this.client.setStatus('online');
-        this.resync(); // get anything missed while offline / on the other protocol
         this.client.flush();
+      });
+      // The server says which run it is first; then we catch up from our (possibly reset) lastSeq.
+      this.socket.on('hello', (h) => {
+        this.client.checkBoot(h && h.boot);
+        this.resync(); // get anything missed while offline / on the other protocol
       });
       this.socket.on('disconnect', () => this.client.setStatus('offline'));
       this.socket.on('connect_error', () => this.client.setStatus('offline'));
@@ -211,6 +228,23 @@
       this.status = status;
       if (this.handlers.onStatus) this.handlers.onStatus(status, this.protocol);
       if (status === 'online') this.flush();
+    }
+
+    /**
+     * The server sends a "boot id" that changes at every restart. A restart makes it number
+     * messages from 1 again, so if the id differs from the one saved on this phone we forget
+     * our saved numbers (chat history stays). Returns true when it reset.
+     */
+    checkBoot(boot) {
+      if (typeof boot !== 'string' || !boot) return false;
+      const key = 'boot:' + this.user;
+      const old = localStorage.getItem(key);
+      localStorage.setItem(key, boot);
+      if (old === null || old === boot) return false;
+      this.lastSeq = 0;
+      localStorage.setItem(this.seqKey, '0');
+      localStorage.setItem('lastReceipt:' + this.user, '0');
+      return true;
     }
 
     /** Every incoming message from either protocol comes through here. */

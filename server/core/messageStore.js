@@ -27,6 +27,9 @@ const EventEmitter = require('events');
 class MessageStore extends EventEmitter {
   constructor() {
     super();
+    /** Changes every time the server starts. Phones compare it to know the server restarted
+     *  (its message numbers start again at 1), and then reset their own saved numbers. */
+    this.bootId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     /** user -> { seq: last seq given out, received: last seq the phone confirmed, items: [] } */
     this.mailboxes = new Map();
     /** message id -> result of the first add(), so a retried send is ignored */

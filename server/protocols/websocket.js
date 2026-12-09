@@ -98,6 +98,8 @@ function attachWebSocketProtocol(io, deps) {
     socket.data.username = user;
 
     socket.join('user:' + user);
+    // Tell the phone which server run this is BEFORE it syncs (see transport.js checkBoot).
+    socket.emit('hello', { boot: store.bootId });
     metrics.wsOpened(socket.id, user);
 
     // Count bytes of every packet on this connection (for the protocol comparison).
