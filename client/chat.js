@@ -318,7 +318,8 @@
     box.value = '';
   });
   $('text').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {         // Enter sends, Shift+Enter = new line
+    const touch = window.matchMedia('(pointer: coarse)').matches;   // phone / tablet keyboard
+    if (e.key === 'Enter' && !e.shiftKey && !touch) {   // laptop: Enter sends, Shift+Enter = new line; phone: Enter = new line, arrow button sends
       e.preventDefault();
       $('send-form').requestSubmit();
     }
