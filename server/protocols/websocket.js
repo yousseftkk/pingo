@@ -147,6 +147,14 @@ function attachWebSocketProtocol(io, deps) {
       reply(entries.map(MessageStore.toWire));
     });
 
+    // "typing…" hint: not a stored message, has no seq, never touches the store or the counters.
+    // Fire-and-forget: if the other phone is offline it is simply dropped.
+    socket.on('typing', function (data) {
+      const to = data && typeof data.to === 'string' ? data.to.trim() : '';
+      if (!to || to.length > 50 || to === user) return;
+      io.to('user:' + to).emit('typing', { from: user });
+    });
+
     socket.on('received', function (data) {
       if (data && typeof data.seq === 'number') store.markReceived(user, data.seq);
     });

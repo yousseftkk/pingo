@@ -141,6 +141,8 @@ h1, h2, h3, h4 { margin: 0; }
   background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 26px; box-shadow: var(--shadow);
 }
 #chat-title { font-size: 17px; font-weight: 700; }
+#chat-titles { display: flex; flex-direction: column; min-width: 0; }
+#typing { color: var(--accent); font-size: 12px; font-weight: 600; line-height: 1.2; }
 #back { background: none; border: 0; color: var(--accent); font-size: 34px; line-height: 1; padding: 0 6px 4px; }
 
 #messages { flex: 1; overflow-y: auto; padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; }

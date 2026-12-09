@@ -144,7 +144,8 @@
     $('app').hidden = false;
 
     chat = new ChatClient(me, {
-      onMessage: onIncoming,
+      onMessage: m => { if (m && m.from) stopTyping(m.from); onIncoming(m); },
+      onTyping: onTyping,
       onAck: msg => setStatus(msg.id, 'received'),
       onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
       onReject: (msg, reason) => {
@@ -293,6 +294,18 @@
 
   function render() { renderContacts(); renderMessages(); renderInfo(); }
 
+  // "typing…" under the chat name (WebSocket only, one-to-one chats only)
+  const typingTimers = {};
+  function paintTyping() { $('typing').hidden = !(current && !groups[current] && typingTimers[current]); }
+  function onTyping(from) {
+    clearTimeout(typingTimers[from]);
+    typingTimers[from] = setTimeout(() => { delete typingTimers[from]; paintTyping(); }, 3000);   // gone 3 s after the last signal
+    paintTyping();
+  }
+  function stopTyping(from) {
+    if (typingTimers[from]) { clearTimeout(typingTimers[from]); delete typingTimers[from]; paintTyping(); }
+  }
+
   function openChat(c) {
     current = c;
     unread[c] = 0;
@@ -301,6 +314,7 @@
     $('info-btn').hidden = false;
     paintAvatar($('chat-avatar'), labelOf(c), !!groups[c]);
     $('app').classList.add('in-chat');
+    paintTyping();
     render();
   }
 
@@ -316,6 +330,12 @@
     const box = $('text');
     sendText(box.value);
     box.value = '';
+  });
+  let lastTypingSent = 0;
+  $('text').addEventListener('input', () => {
+    if (!current || groups[current] || !$('text').value) return;
+    const now = Date.now();
+    if (now - lastTypingSent > 2000) { lastTypingSent = now; chat.typing(current); }   // at most once every 2 s
   });
   $('text').addEventListener('keydown', e => {
     const touch = window.matchMedia('(pointer: coarse)').matches;   // phone / tablet keyboard
@@ -344,7 +364,7 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') showInfo(false); });
   $('app').addEventListener('click', e => { if (e.target === $('app')) showInfo(false); });   // tap on the dimmed area (phone)
 
-  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; render(); };
+  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; paintTyping(); render(); };
   $('new-chat').onclick = () => {
     const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
     if (name) { addContact(name); save(); openChat(name); }

@@ -86,6 +86,15 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
 - A phone using HTTP polling sends no ack: the `since` of its next poll is the same confirmation,
   so the sender is told "delivered" the same way.
 
+## Typing hint (WebSocket only)
+- While a user types in a one-to-one chat, the phone sends the Socket.IO event
+  `typing` with `{ "to": "<username>" }`, at most once every 2 seconds.
+- The server forwards `typing` with `{ "from": "<username>" }` to the other user's room only.
+- It is not a protocol message: it has no id and no seq, it is never stored, acked or counted,
+  and it is dropped if the other phone is offline. The receiver shows "typing..." for 3 seconds
+  after the last hint, or until that user's message arrives.
+- HTTP polling does not carry it (it would arrive up to a second late and add requests).
+
 ## Rules
 1. The server replies to every valid message with an ack ("received"), even for a repeat.
 2. The sender resends the same message (same id) if no ack arrives within 3 seconds.

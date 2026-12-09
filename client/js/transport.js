@@ -132,6 +132,9 @@
     /** Polling needs no extra ack: the next poll's `since` is the ack. */
     confirm() {}
 
+    /** "typing…" is WebSocket only (polling would show it up to 1 s late and add traffic). */
+    typing() {}
+
     /** Polling re-fetches everything after lastSeq on the next poll anyway. */
     resync() {}
   }
@@ -162,6 +165,14 @@
       this.socket.on('disconnect', () => this.client.setStatus('offline'));
       this.socket.on('connect_error', () => this.client.setStatus('offline'));
       this.socket.on('message', (m) => this.client.receive(m));
+      this.socket.on('typing', (t) => {
+        if (t && typeof t.from === 'string' && this.client.handlers.onTyping) this.client.handlers.onTyping(t.from);
+      });
+    }
+
+    /** Tell `to` that this user is typing. volatile = dropped, not queued, if the connection is down. */
+    typing(to) {
+      if (this.socket && this.socket.connected) this.socket.volatile.emit('typing', { to: to });
     }
 
     stop() {
@@ -259,6 +270,11 @@
       localStorage.setItem(this.seqKey, String(this.lastSeq));
       this.transport.confirm(m.seq);
       if (this.handlers.onMessage) this.handlers.onMessage(m);
+    }
+
+    /** Tell the other user we are typing (WebSocket only; polling ignores it). */
+    typing(to) {
+      if (this.transport && this.transport.typing) this.transport.typing(to);
     }
 
     /** Queue a message; it is sent (and re-sent) until the server acks it. */
