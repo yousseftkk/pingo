@@ -142,6 +142,12 @@ h1, h2, h3, h4 { margin: 0; }
 }
 #chat-title { font-size: 17px; font-weight: 700; }
 #chat-titles { display: flex; flex-direction: column; min-width: 0; }
+.msg.typing { display: flex; gap: 5px; padding: 13px 16px; }
+.msg.typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: typing-dot 1.2s infinite ease-in-out; }
+.msg.typing span:nth-child(2) { animation-delay: .18s; }
+.msg.typing span:nth-child(3) { animation-delay: .36s; }
+@keyframes typing-dot { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .msg.typing span { animation: none; opacity: .7; } }
 #typing { color: var(--accent); font-size: 12px; font-weight: 600; line-height: 1.2; }
 #back { background: none; border: 0; color: var(--accent); font-size: 34px; line-height: 1; padding: 0 6px 4px; }
 

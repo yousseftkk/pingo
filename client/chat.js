@@ -266,6 +266,7 @@
       box.appendChild(div);
     });
     shown[current] = logs[current].length;
+    paintTyping();                                  // keep the typing bubble at the bottom after a re-render
     box.scrollTop = box.scrollHeight;
   }
 
@@ -296,7 +297,21 @@
 
   // "typing…" under the chat name (WebSocket only, one-to-one chats only)
   const typingTimers = {};
-  function paintTyping() { $('typing').hidden = !(current && !groups[current] && typingTimers[current]); }
+  function paintTyping() {
+    const on = !!(current && !groups[current] && typingTimers[current]);
+    $('typing').hidden = !on;                                   // small line under the chat name
+    const box = $('messages');
+    const old = $('typing-bubble');
+    if (old) old.remove();
+    if (!on) return;
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    const b = document.createElement('div');                    // three animated dots at the end of the chat
+    b.id = 'typing-bubble';
+    b.className = 'msg typing';
+    b.innerHTML = '<span></span><span></span><span></span>';
+    box.appendChild(b);
+    if (near) box.scrollTop = box.scrollHeight;
+  }
   function onTyping(from) {
     clearTimeout(typingTimers[from]);
     typingTimers[from] = setTimeout(() => { delete typingTimers[from]; paintTyping(); }, 3000);   // gone 3 s after the last signal
