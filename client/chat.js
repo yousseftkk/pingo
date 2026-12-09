@@ -204,7 +204,12 @@
       const last = (logs[c] || []).slice(-1)[0];
       const prev = document.createElement('span');
       prev.className = 'preview';
-      prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
+      if (typingTimers[c] && !groups[c]) {            // they are typing right now: show it instead of the last message
+        prev.textContent = 'typing\u2026';
+        prev.classList.add('typing');
+      } else {
+        prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
+      }
       info.appendChild(name);
       info.appendChild(prev);
       li.appendChild(av);
@@ -298,6 +303,7 @@
   // "typing…" under the chat name (WebSocket only, one-to-one chats only)
   const typingTimers = {};
   function paintTyping() {
+    renderContacts();                                           // chat list: "typing…" instead of the last message
     const on = !!(current && !groups[current] && typingTimers[current]);
     $('typing').hidden = !on;                                   // small line under the chat name
     const box = $('messages');
@@ -312,6 +318,7 @@
     box.appendChild(b);
     if (near) box.scrollTop = box.scrollHeight;
   }
+  // (the contact list shows it too: see renderContacts)
   function onTyping(from) {
     clearTimeout(typingTimers[from]);
     typingTimers[from] = setTimeout(() => { delete typingTimers[from]; paintTyping(); }, 3000);   // gone 3 s after the last signal
