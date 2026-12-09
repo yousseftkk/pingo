@@ -8,13 +8,21 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Login: type your name once (remembered on this phone) -->
+  <!-- Login / register (Shaza): username + password, checked by the server.
+       After login the phone keeps a token, so it stays logged in. -->
   <div id="login">
     <form id="login-form">
       <h1>Pingo</h1>
       <p>Real-time chat on this Wi-Fi</p>
-      <input id="username" placeholder="Your name" autocomplete="off" maxlength="50" required>
-      <button type="submit">Join</button>
+      <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none"
+             maxlength="30" required>
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password"
+             minlength="4" required>
+      <div class="login-buttons">
+        <button type="submit" id="login-btn">Log in</button>
+        <button type="button" id="register-btn" class="secondary">Register</button>
+      </div>
+      <p id="login-error" class="login-error" role="alert"></p>
     </form>
   </div>
 
@@ -32,6 +40,7 @@
         <button id="new-chat" type="button">+ New chat</button>
         <button id="new-group" type="button">+ New group</button>
         <button id="join-group" type="button">Join group</button>
+        <button id="logout" type="button">Log out</button>
       </div>
       <ul id="contact-list"></ul>
     </aside>

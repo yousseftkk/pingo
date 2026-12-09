@@ -4,7 +4,12 @@
  * The chat page only talks to ChatClient:
  *     const chat = new ChatClient('haya', { onMessage, onStatus, onAck });
  *     chat.setProtocol('polling');      // or 'websocket'
- *     chat.send('malak', 'hello');
+ *     chat.send('shaza', 'hello');
+ *
+ * Login (Shaza): pass { token } in the handlers object. The token is sent on
+ * both protocols (Socket.IO auth / HTTP "Authorization" header) and the server
+ * uses it to decide who the phone is. If the server says the token is no
+ * longer valid, handlers.onAuthFail() is called (the page shows the login).
  *
  * ChatClient owns the rules that are the SAME for both protocols:
  *   - lastSeq: highest message number received (saved in localStorage), so a
@@ -71,7 +76,8 @@
       const url = '/poll/messages?user=' + encodeURIComponent(this.client.user) +
         '&since=' + this.client.lastSeq;
       try {
-        const res = await fetchWithTimeout(url, { cache: 'no-store' }, REQUEST_TIMEOUT_MS);
+        const res = await fetchWithTimeout(url, { cache: 'no-store', headers: this.client.authHeaders() }, REQUEST_TIMEOUT_MS);
+        if (res.status === 401) { this.running = false; this.client.authFailed(); return; }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (!this.running) return; // switched protocol while waiting
@@ -87,9 +93,10 @@
     async sendOne(msg) {
       const res = await fetchWithTimeout('/poll/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: Object.assign({ 'Content-Type': 'application/json' }, this.client.authHeaders()),
         body: JSON.stringify(msg),
       }, REQUEST_TIMEOUT_MS);
+      if (res.status === 401) { this.client.authFailed(); throw new Error('not logged in'); }
       const reply = await res.json();
       if (reply.type === 'error') throw new PermanentError(reply.reason);
       if (reply.type !== 'ack' || reply.id !== msg.id) throw new Error('no ack');
@@ -116,14 +123,20 @@
       this.client.setStatus('connecting');
       // transports: ['websocket'] — never let Socket.IO fall back to its own
       // HTTP long-polling, or the "WebSocket" numbers would really be polling.
-      this.socket = io({ transports: ['websocket'], auth: { user: this.client.user } });
+      // token (if logged in): the server takes the username from it, not from "user".
+      const auth = { user: this.client.user };
+      if (this.client.token) auth.token = this.client.token;
+      this.socket = io({ transports: ['websocket'], auth: auth });
       this.socket.on('connect', () => {
         this.client.setStatus('online');
         this.resync(); // get anything missed while offline / on the other protocol
         this.client.flush();
       });
       this.socket.on('disconnect', () => this.client.setStatus('offline'));
-      this.socket.on('connect_error', () => this.client.setStatus('offline'));
+      this.socket.on('connect_error', (err) => {
+        this.client.setStatus('offline');
+        if (err && err.message === 'not logged in') { this.stop(); this.client.authFailed(); }
+      });
       this.socket.on('message', (m) => this.client.receive(m));
     }
 
@@ -166,6 +179,7 @@
     constructor(user, handlers) {
       this.user = user;
       this.handlers = handlers || {};
+      this.token = this.handlers.token || null;   // login token (Shaza), optional
       this.seqKey = 'lastSeq:' + user;
       this.lastSeq = Number(localStorage.getItem(this.seqKey)) || 0;
       this.outbox = [];
@@ -184,6 +198,25 @@
         : new WebSocketTransport(this);
       this.transport.start();
       this.flush();
+    }
+
+    /** Extra HTTP headers for polling: the login token, if there is one. */
+    authHeaders() {
+      return this.token ? { Authorization: this.token } : {};
+    }
+
+    /** The server no longer accepts our token (e.g. logged out elsewhere). */
+    authFailed() {
+      if (this.authFailedOnce) return;
+      this.authFailedOnce = true;
+      if (this.handlers.onAuthFail) this.handlers.onAuthFail();
+    }
+
+    /** Stop everything (used on logout). */
+    close() {
+      if (this.transport) this.transport.stop();
+      this.transport = null;
+      this.outbox = [];
     }
 
     setStatus(status) {
