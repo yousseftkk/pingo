@@ -43,7 +43,7 @@ npm install
 npm start
 ```
 
-- **If `npm install` fails on Windows** while building `better-sqlite3`, use `npm install --ignore-scripts` instead. The package ships a ready-made Windows binary.
+- **No compiler needed:** the repo's `.npmrc` sets `ignore-scripts=true`, so `npm install` uses the ready-made `better-sqlite3` binary instead of trying to build it (which fails on Windows without Visual Studio C++ tools).
 - **`npm start` prints the addresses to use**, for example:
 
   ```
