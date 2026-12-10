@@ -24,8 +24,15 @@ function handleGroupRequest(msg, username, deliver, store) {
         return true;
     }
 
-    if (typeof msg.id !== "string" || !msg.id.trim()) {
+    if (typeof msg.id !== "string" || !msg.id.trim() || msg.id.length > 100) {
         return reject("invalid message id");
+    }
+
+    if (typeof username !== "string" ||
+        !username.trim() ||
+        username.length > 50 ||
+        username !== username.trim()) {
+        return reject("invalid username");
     }
 
     if (msg.from !== username) {
@@ -33,7 +40,7 @@ function handleGroupRequest(msg, username, deliver, store) {
     }
 
     if (msg.type === "create_group") {
-        if (typeof msg.name !== "string" || !msg.name.trim()) {
+        if (typeof msg.name !== "string" || !msg.name.trim() || msg.name.trim().length > 100) {
             return reject("invalid group name");
         }
 
@@ -76,7 +83,7 @@ function handleGroupRequest(msg, username, deliver, store) {
             msg.members.map(m => m.trim())
         );
     } else {
-        group = joinGroup(msg.groupId, username);
+        group = joinGroup(msg.groupId.trim(), username);
 
         if (!group) {
             return reject("unknown group: " + msg.groupId);
