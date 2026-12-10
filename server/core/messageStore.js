@@ -37,7 +37,12 @@ class MessageStore extends EventEmitter {
     /** message id -> result of the first add(), so a retried send is ignored */
     this.acceptedIds = new Map();
     this.db = db || null;
-    if (this.db) this.loadFromDb();
+    if (this.db) {
+      // Phones compare this "boot id" to know whether the seq numbers were reset.
+      // With a database they are not reset by a restart, so the id stays the same.
+      this.bootId = this.db.storeId();
+      this.loadFromDb();
+    }
   }
 
   /** Rebuild the in-memory mailboxes from SQLite (called once at start-up). */

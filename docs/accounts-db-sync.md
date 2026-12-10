@@ -42,6 +42,7 @@ transport-layer requirement **instant synchronisation when a phone reconnects**.
 - No loss: the server never deletes a message when it sends it; only the phone's confirmation moves forward.
 - No duplication: the phone ignores seq ≤ lastSeq; the server ignores a message id it already has (also after a restart, ids are reloaded).
 - Socket.IO reconnects by itself (ping every 5 s), so coming back from airplane mode triggers the sync automatically.
+- **Server restart:** seq numbers continue from the database, so a phone only syncs what it missed. The server's "boot id" is stored in the database too (table `meta`), so it only changes when `chat.db` is new; then phones start again from seq 0.
 
 ### Performance metric: near vs far from the router
 - Page `/near-far.html`: 50 pings phone → laptop → phone, one every 200 ms, timed with the phone's own clock (no clock sync needed). Lost = no answer within 2 s.

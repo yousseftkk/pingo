@@ -15,6 +15,7 @@
  *   mailbox_state  how far each user's phone has confirmed (for the stats page)
  *   groups         group chats (id, name, members), so groups survive a restart
  *   nearfar        results of the near-vs-far Wi-Fi test (for the PDF)
+ *   meta           small settings, e.g. this database's id (see storeId below)
  *
  * Set PINGO_DB=<file> to use another file (the tests use a temporary one).
  */
@@ -80,6 +81,10 @@ CREATE TABLE IF NOT EXISTS groups(
   name     TEXT NOT NULL,
   members  TEXT NOT NULL               -- JSON array of usernames
 );
+CREATE TABLE IF NOT EXISTS meta(
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS nearfar(
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   time      INTEGER NOT NULL,
@@ -114,6 +119,8 @@ const q = {
                             VALUES(@time,@device,@place,@distance,@protocol,@sent,@received,
                               @avgMs,@medianMs,@minMs,@maxMs,@jitterMs)`),
   listNearFar:  db.prepare('SELECT * FROM nearfar ORDER BY id DESC LIMIT 50'),
+  getMeta:      db.prepare('SELECT value FROM meta WHERE key=?'),
+  setMeta:      db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)'),
   saveGroup:    db.prepare(`INSERT INTO groups(group_id,name,members) VALUES(?,?,?)
                             ON CONFLICT(group_id) DO UPDATE SET name=excluded.name, members=excluded.members`),
   loadGroups:   db.prepare('SELECT * FROM groups'),
@@ -182,6 +189,17 @@ module.exports = {
   // ---- group chats (used by groups.js)
   saveGroup: (groupId, name, members) => q.saveGroup.run(groupId, name, JSON.stringify(members)),
   loadGroups: () => q.loadGroups.all().map(r => ({ groupId: r.group_id, name: r.name, members: JSON.parse(r.members) })),
+
+  /**
+   * A random id made once per database file and then kept. Phones remember it: if it
+   * changes, the mailboxes (and their seq numbers) are new, so the phone starts again
+   * from seq 0. A normal server restart keeps the same id, because the seq numbers
+   * continue from the database: phones then sync only what they missed.
+   */
+  storeId: () => {
+    q.setMeta.run('store_id', Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    return q.getMeta.get('store_id').value;
+  },
 
   // ---- near vs far test results
   saveNearFar: r => q.saveNearFar.run(r),

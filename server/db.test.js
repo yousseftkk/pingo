@@ -59,7 +59,8 @@ try {
   assert.deepEqual(store2.getSince('shaza', 0).map(e => e.msg.text), ['hi', 'are you there?']);
   assert.equal(store2.add(msg('a-2', 'jana', 'shaza', 'are you there?')).duplicate, true);
   assert.equal(store2.pendingCounts().shaza, 1);             // confirmed 1 of 2
-  console.log('PASS: restart keeps mailboxes, seq numbers and seen ids');
+  assert.ok(store1.bootId && store1.bootId === store2.bootId);   // same database -> same id
+  console.log('PASS: restart keeps mailboxes, seq numbers, seen ids and the boot id');
 
   // ---- seq continues after the restart (a phone with lastSeq 2 gets 3, not 1)
   store2.add(msg('a-3', 'jana', 'shaza', 'after restart'));
