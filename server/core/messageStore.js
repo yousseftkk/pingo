@@ -19,13 +19,18 @@
  * Sender retries: a phone re-sends a message if it got no ack. The store keeps
  * the ids it has already accepted and ignores the copy (no duplication).
  *
- * Malak's SQLite part can replace the in-memory arrays below; the methods
- * (add / getSince / lastSeq / markReceived) are all the rest of the code uses.
+ * Persistence (Shaza): pass server/db.js to the constructor and every
+ * mailbox is ALSO written to SQLite (write-through). The arrays below stay as a
+ * fast cache; at start-up they are rebuilt from the database, so after a server
+ * restart every user's seq numbers continue where they stopped (a phone with
+ * lastSeq = 12 still gets message 13, not a new "1" that it would ignore).
+ * Without a db (unit tests, tools) the store works purely in memory as before.
  */
 const EventEmitter = require('events');
 
 class MessageStore extends EventEmitter {
-  constructor() {
+  /** @param {object} [db] server/db.js; if given, messages are saved to SQLite */
+  constructor(db) {
     super();
     /** Changes every time the server starts. Phones compare it to know the server restarted
      *  (its message numbers start again at 1), and then reset their own saved numbers. */
@@ -34,6 +39,31 @@ class MessageStore extends EventEmitter {
     this.mailboxes = new Map();
     /** message id -> result of the first add(), so a retried send is ignored */
     this.acceptedIds = new Map();
+    this.db = db || null;
+    if (this.db) {
+      // Phones compare this "boot id" to know whether the seq numbers were reset.
+      // With a database they are not reset by a restart, so the id stays the same.
+      this.bootId = this.db.storeId();
+      this.loadFromDb();
+    }
+  }
+
+  /** Rebuild the in-memory mailboxes from SQLite (called once at start-up). */
+  loadFromDb() {
+    for (const row of this.db.loadMailbox()) {
+      const box = this.box(row.user);
+      const entry = { seq: row.seq, msg: row.msg, storedAt: row.storedAt, deliveredAt: row.storedAt };
+      box.items.push(entry);
+      box.seq = row.seq;
+    }
+    for (const r of this.db.loadReceived()) {
+      const box = this.box(r.user);
+      box.received = Math.min(r.received, box.seq);
+    }
+    // Ids already stored: a phone retrying an old message after the restart is still ignored.
+    for (const r of this.db.allMessageIds()) {
+      this.acceptedIds.set(r.id, { storedAt: r.time });
+    }
   }
 
   /** Get (or create) a user's mailbox. */
@@ -58,12 +88,24 @@ class MessageStore extends EventEmitter {
     }
 
     const storedAt = Date.now();
-    const targets = recipients || [msg.to];
+    const targets = Array.from(new Set(recipients || [msg.to]));   // one copy per person
 
-    for (const user of targets) {
+    // 1. Number the copies (seq = next number in each recipient's mailbox).
+    const entries = targets.map(user => ({
+      user: user,
+      entry: { seq: this.box(user).seq + 1, msg: msg, storedAt: storedAt, deliveredAt: null },
+    }));
+
+    // 2. Save to disk FIRST, in one transaction. If this throws, nothing is
+    //    stored, no ack is sent, and the phone simply retries: no loss.
+    if (this.db) {
+      this.db.saveWithEntries(msg, entries.map(e => ({ user: e.user, seq: e.entry.seq, storedAt: storedAt })));
+    }
+
+    // 3. Only now put them in memory and tell the protocols.
+    for (const { user, entry } of entries) {
       const box = this.box(user);
-      box.seq += 1;
-      const entry = { seq: box.seq, msg: msg, storedAt: storedAt, deliveredAt: null };
+      box.seq = entry.seq;
       box.items.push(entry);
       // Tell anyone listening (the WebSocket layer pushes it instantly;
       // polling phones will pick it up on their next poll).
@@ -106,6 +148,7 @@ class MessageStore extends EventEmitter {
     // seq k is stored at index k-1, so entries (received, n] are items[received .. n-1]
     const entries = box.items.slice(box.received, n);
     box.received = n;
+    if (this.db) this.db.setReceived(user, n);   // Shaza: remembered across restarts
     this.emit('received', user, entries);
   }
 

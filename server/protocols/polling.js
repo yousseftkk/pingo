@@ -128,6 +128,13 @@ function createPollingRouter(deps) {
   function takeReceipts(user, after) {
     const r = receipts.get(user);
     if (!r) return { delivered: [], lastReceipt: 0 };
+    // After a server restart these numbers start again from 1 while the phone
+    // still has its old, higher cursor: move the waiting receipts above it so
+    // they are not mistaken for already-confirmed ones (Shaza).
+    if (after > r.n) {
+      for (const x of r.items) x.n += after;
+      r.n += after;
+    }
     r.items = r.items.filter(function (x) { return x.n > after; });
     return { delivered: r.items.map(function (x) { return x.id; }), lastReceipt: r.n };
   }

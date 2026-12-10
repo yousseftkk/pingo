@@ -74,7 +74,7 @@ npm start                          # prints the laptop's Wi-Fi address
 | Who starts a delivery | The server **pushes** at once | The phone **pulls**; a message waits until the next poll |
 | Delay | About one network trip | Network trip plus 0–1 s wait (0.5 s on average) |
 | Overhead per exchange | A few bytes of frame header | Full HTTP headers (~300–400 B) on every request and response |
-| Idle cost | Pings only (~0.4 B/s) | One poll per second even with no messages (~390 B/s per phone) |
+| Idle cost | Pings only (~0.4 B/s) | One poll per second even with no messages (~420 B/s per phone) |
 | Noticing a phone left | Ping timeout (~9 s) | No poll for 3 s |
 | Strengths | Real-time, cheap | Works through anything that allows HTTP, no state per connection, simple to debug with a browser |
 
@@ -104,17 +104,17 @@ npm start                          # prints the laptop's Wi-Fi address
 - Bytes = the server's per-protocol counters.
 - Run with `npm run compare`. Raw results are in `docs/results/`.
 
-**Results.** Baseline on the laptop itself (localhost), 2026-12-08:
+**Results.** Baseline on the laptop itself (localhost, Node 26, with ✓✓ receipts on every poll), 2026-12-10:
 
 | Metric | WebSocket | Polling |
 |---|---|---|
 | Messages received | 30 / 30 | 30 / 30 |
-| Avg delay (ms) | 1 | 472 |
-| Median delay (ms) | 1 | 512 |
-| Min / max delay (ms) | 0 / 1 | 9 / 936 |
-| Bytes per message (all traffic ÷ messages) | 683 | 1535 |
+| Avg delay (ms) | 1 | 456 |
+| Median delay (ms) | 1 | 504 |
+| Min / max delay (ms) | 0 / 3 | 2 / 913 |
+| Bytes per message (all traffic ÷ messages) | 683 | 1614 |
 | HTTP requests during the 21 s test | 0 | 72 |
-| Idle bytes/s per phone | 0.4 | 390 |
+| Idle bytes/s per phone | 0.4 | 423 |
 
 **Phones over Wi-Fi:** _(fill in from the stats page "Phone latency tests" table. Use the Latency test button on each protocol, 20 messages, and keep the other phones quiet.)_
 
@@ -125,12 +125,12 @@ npm start                          # prints the laptop's Wi-Fi address
 
 **Explanation:**
 - **Delay:** polling adds the wait until the next poll, which is spread evenly from 0 to 1 s, so it averages ~0.5 s and reaches up to ~1 s. WebSocket pushes at once, so its delay is only the network trip.
-- **Data:** each poll carries full HTTP headers, even when it returns nothing. That makes polling use ~2.2× the bytes per message here, plus ~390 B/s per idle phone. WebSocket pays its handshake once, and after that only small frames and pings.
+- **Data:** each poll carries full HTTP headers, even when it returns nothing. That makes polling use ~2.4× the bytes per message here, plus ~420 B/s per idle phone. (Before ✓✓ receipts it was 1535 B/msg and 390 B/s: the extra `receipts` parameter and `lastReceipt` field add ~33 bytes to every poll.) WebSocket pays its handshake once, and after that only small frames and pings.
 - **Trade-off:** polling the server more often lowers the delay but raises the request rate and the data used in proportion.
 
 ## Known limits
 
-- **Memory:** mailboxes, accepted ids and unconfirmed receipts are kept in memory. Malak's SQLite part persists them.
-- **No authentication:** `user` in the query is trusted. Login tokens come from the accounts part.
+- **Memory:** mailboxes and accepted ids are saved in SQLite by Shaza's part (server/db.js), so they survive a restart. Unconfirmed receipts are kept in memory only.
+- **Authentication:** a logged-in phone sends `Authorization: <token>`; the server then takes the user from the token (server/auth.js, `pollAuth`). Without a token only non-registered names work (test tools).
 - **Delay is built in:** messages wait up to 1 s. Long polling (holding the request open until a message arrives) would remove that wait, but costs open requests on the server.
 - **Byte counts are approximate:** they are taken at the HTTP / Socket.IO level, so TCP/IP headers and the WebSocket frame header are not included.
