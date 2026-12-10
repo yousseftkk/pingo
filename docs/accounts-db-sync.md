@@ -14,7 +14,48 @@ transport-layer requirement **instant synchronisation when a phone reconnects**.
 | `client/js/transport.js` | sends the login token on both protocols |
 | `server/db.test.js`, `tools/check-accounts-sync.js` | tests (`npm test`, `npm run check:sync`) |
 
-## PDF section (bullet points, copy into the report)
+## PDF section (about ¾ page: paste this into the team PDF)
+
+### Accounts, database and offline sync (Shaza)
+
+**Registration and login**
+
+- Username + password; only a salted bcrypt hash is stored, never the password.
+- Login gives the phone a random token, sent on both protocols. The server takes the username from the token, so nobody can send as someone else.
+
+**Database (SQLite, one file `chat.db` on the laptop)**
+
+- Tables for users, login sessions, messages (one row per message id, so no duplicates), each user's numbered mailbox, and groups. Messages keep Protocol 1's JSON format.
+- A message is saved in one transaction **before** its ack is sent, so an acked message survives a laptop restart.
+- History returns only what the user sent or received: a new phone shows everything after login.
+
+**Offline sync**
+
+- Each message to a user gets the next seq number in that user's mailbox; the phone remembers the last one it got.
+- On reconnect it asks for "everything after lastSeq" and gets all missed messages at once, in order, with no refresh.
+- No loss (kept until the phone confirms) and no duplicates (known ids and old seq numbers are ignored). After a restart the numbers continue from the database.
+
+**Metric: delay near vs far from the router** (iPhone, home Wi-Fi, 50 pings phone → laptop → phone)
+
+| | Avg | Max | Jitter | Lost |
+|---|---|---|---|---|
+| Near, WebSocket | 144 ms | 299 ms | 68 ms | 0 |
+| Near, HTTP | 165 ms | 412 ms | 105 ms | 0 |
+| Far, WebSocket | 208 ms | 1027 ms | 188 ms | 0 |
+| Far, HTTP | 214 ms | 653 ms | 189 ms | 0 |
+
+- Far away: average +30–45%, jitter up to ~3×, spikes up to 1 s, nothing lost. A weaker signal means more Wi-Fi re-sends.
+- WebSocket beat HTTP near the router; far away the radio limited both.
+
+**Known limits**
+
+- **No encryption:** plain HTTP, so passwords and tokens cross the Wi-Fi unencrypted; `chat.db` is not encrypted either.
+- **Simple accounts:** tokens never expire until logout; no login rate limit or password reset; 4-character minimum password. Unregistered names can still connect without a password (for the test tools).
+- **One server, one file:** mailboxes also stay in memory and are never cleaned up (fine for a demo, not for thousands of users); deleting `chat.db` deletes everything.
+- **History and receipts:** the login history holds the last 1000 messages, and left groups are hidden. Polling ✓✓ receipts not yet fetched are lost on a restart (never messages).
+- **Metric:** one phone, one network, one 50-ping run per case, distances not measured; the high medians (~190 ms vs 6 ms minimum) are likely Wi-Fi power saving.
+
+## Design details (longer version, useful for the oral defense)
 
 ### Registration and login
 - Username + password; usernames are lower-case, 2–30 characters (`a-z 0-9 _ . -`), password at least 4 characters.
