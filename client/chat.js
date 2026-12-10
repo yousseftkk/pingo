@@ -33,6 +33,8 @@
   let me = null;          // my username
   let token = null;       // login token from the server (Shaza)
   let chat = null;        // ChatClient
+  let leftGroups = {};     // groupId -> true: groups I left (an old group_info must not bring them back)
+  const pendingLeaves = {}; // request id -> groupId, until the server acks it
   let groups = {};        // groupId -> { groupId, name, members } (from the server's group_info)
   let contacts = [];      // usernames (or group ids) I can chat with
   let logs = {};          // contact -> array of { id, from, text, time, status? }
@@ -47,12 +49,14 @@
       localStorage.setItem(key('groups'), JSON.stringify(groups));
       localStorage.setItem(key('logs'), JSON.stringify(logs));
       localStorage.setItem(key('contacts'), JSON.stringify(contacts));
+      localStorage.setItem(key('left'), JSON.stringify(leftGroups));
     } catch (e) { /* storage full or blocked: the chat still works */ }
   }
   function load() {
     try { groups = JSON.parse(localStorage.getItem(key('groups'))) || {}; } catch (e) { groups = {}; }
     try { logs = JSON.parse(localStorage.getItem(key('logs'))) || {}; } catch (e) { logs = {}; }
     try { contacts = JSON.parse(localStorage.getItem(key('contacts'))) || []; } catch (e) { contacts = []; }
+    try { leftGroups = JSON.parse(localStorage.getItem(key('left'))) || {}; } catch (e) { leftGroups = {}; }
     // The page was closed while sending: those messages were never confirmed.
     Object.keys(logs).forEach(c => logs[c].forEach(m => { if (m.status === 'sending') m.status = 'failed'; }));
     contacts = contacts.filter(c => c !== me);
@@ -79,6 +83,7 @@
     const touched = new Set();
     list.forEach(m => {
       if (m.type === 'group_info') {               // groups I belong to
+        if (leftGroups[m.groupId]) return;
         if (!groups[m.groupId]) { groups[m.groupId] = m; addContact(m.groupId); changed = true; }
         return;
       }
@@ -166,10 +171,61 @@
   // a group's display name (groups are filed under their id)
   function labelOf(c) { return groups[c] ? groups[c].name : c; }
 
+  /** A grey centred line in the group chat. Local to this device (not a protocol message); the id stops repeats. */
+  function systemLine(groupId, key, text) {
+    const id = 'sys:' + groupId + ':' + key;
+    if (logs[groupId].some(x => x.id === id)) return;
+    logs[groupId].push({ id, system: true, text, time: Date.now() });
+  }
+  function nameList(names) {
+    const n = names.map(u => (u === me ? 'you' : u));
+    return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+  }
+  /** The server sends the whole member list every time it changes: compare it with what we knew. */
+  function noteGroupChange(before, info) {
+    const gid = info.groupId, members = info.members || [];
+    if (!before) {
+      const creator = members[0];                          // the creator is always listed first
+      systemLine(gid, 'start', (creator === me ? 'You' : creator) + ' created the group');
+      const added = members.slice(1);
+      if (added.length) systemLine(gid, 'added', (creator === me ? 'You' : creator) + ' added ' + nameList(added));
+      return;
+    }
+    members.filter(u => !before.members.includes(u)).forEach(u => {
+      systemLine(gid, 'join:' + u, (u === me ? 'You' : u) + ' joined the group');
+    });
+    before.members.filter(u => !members.includes(u)).forEach(u => {
+      systemLine(gid, 'left:' + u + ':' + Date.now(), u + ' left the group');   // may leave and join again, so each leave gets its own id
+    });
+  }
+
+  /** Forget a group on this device (I left it). */
+  function removeGroup(gid) {
+    leftGroups[gid] = true;
+    delete groups[gid];
+    delete logs[gid];
+    delete unread[gid];
+    delete shown[gid];
+    contacts = contacts.filter(c => c !== gid);
+    if (current === gid) {
+      current = null;
+      $('app').classList.remove('in-chat', 'show-info');
+      $('info-btn').hidden = true;
+      $('chat-avatar').hidden = true;
+      $('chat-title').textContent = 'Select a chat';
+    }
+    save();
+    render();
+  }
+
   function onIncoming(m) {
     if (m.type === 'group_info') {
+      if (leftGroups[m.groupId]) return;                 // I left this group: ignore its updates
+      if (groups[m.groupId] && !(m.members || []).includes(me)) { removeGroup(m.groupId); return; }   // removed (e.g. left on another device)
+      const before = groups[m.groupId];                 // what we knew about this group (undefined = first time)
       groups[m.groupId] = m;
       addContact(m.groupId);
+      noteGroupChange(before, m);                       // "ann created the group", "bob joined the group"
       save();
       render();
       if (current === m.groupId) openChat(current);
@@ -218,6 +274,8 @@
     load();
     $('login').hidden = true;
     $('app').hidden = false;
+    $('me-name').textContent = me;
+    paintAvatar($('me-avatar'), me, false);
     $('login-error').textContent = '';
 
     chat = new ChatClient(me, {
@@ -225,9 +283,17 @@
       onAuthFail: () => logout('Please log in again.'),
       onMessage: m => { if (m && m.from) stopTyping(m.from, m.type === 'group_message' ? m.groupId : null); onIncoming(m); },
       onTyping: onTyping,
-      onAck: msg => setStatus(msg.id, 'received'),
+      onAck: msg => {
+        if (pendingLeaves[msg.id]) { const gid = pendingLeaves[msg.id]; delete pendingLeaves[msg.id]; removeGroup(gid); return; }   // server confirmed: I left
+        setStatus(msg.id, 'received');
+      },
       onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
       onReject: (msg, reason) => {
+        if (msg.type === 'leave_group') {
+          delete pendingLeaves[msg.id];
+          alert(/unknown type/.test(reason) ? 'This server does not support leaving groups yet.' : reason);
+          return;
+        }
         if (msg.type === 'create_group' || msg.type === 'join_group') { alert(reason); return; }
         const m = findMessage(msg.id);
         if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
@@ -288,7 +354,7 @@
         prev.textContent = typingText(c);
         prev.classList.add('typing');
       } else {
-        prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
+        prev.textContent = last ? (last.system ? '' : (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : ''))) + last.text : 'No messages yet';
       }
       info.appendChild(name);
       info.appendChild(prev);
@@ -327,6 +393,13 @@
     }
     const seen = shown[current] === undefined ? logs[current].length : shown[current];
     logs[current].forEach((m, i) => {
+      if (m.system) {                                   // "bob joined the group"
+        const s = document.createElement('div');
+        s.className = 'sys';
+        s.textContent = m.text;
+        box.appendChild(s);
+        return;
+      }
       const div = document.createElement('div');
       div.className = (i >= seen ? 'msg pop' : 'msg') + (m.from === me ? ' mine' : '') + (m.status === 'failed' ? ' failed' : '');
       if (m.from !== me && m.group) {
@@ -372,7 +445,7 @@
     $('info-conn').textContent = $('status').textContent;
     const log = logs[current] || [];
     $('info-sent').textContent = log.filter(m => m.from === me).length;
-    $('info-recv').textContent = log.filter(m => m.from !== me).length;
+    $('info-recv').textContent = log.filter(m => !m.system && m.from !== me).length;
     $('info-deliv').textContent = log.filter(m => m.from === me && m.status === 'delivered').length;
     $('info-rtt').textContent = speedText(speed.received);
     $('info-e2e').textContent = speedText(speed.delivered);
@@ -526,7 +599,14 @@
   };
   $('join-group').onclick = () => {
     const id = (prompt('Enter group ID:') || '').trim();
-    if (id) chat.joinGroup(id);
+    if (id) { delete leftGroups[id]; save(); chat.joinGroup(id); }   // joining again undoes "left"
+  };
+  $('info-leave').onclick = () => {
+    const g = current && groups[current];
+    if (!g) return;
+    if (!confirm('Leave "' + g.name + '"? You will stop receiving its messages.')) return;
+    const msg = chat.leaveGroup(current);
+    if (msg && msg.id) pendingLeaves[msg.id] = current;
   };
   $('info-copy').onclick = () => {
     const box = $('info-gid');

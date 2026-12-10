@@ -334,6 +334,14 @@
       });
     }
 
+    /** Ask the server to remove this user from the group (the server side is Jana's: see docs/protocol-json.md). */
+    leaveGroup(groupId) {
+      return this.queueGroup({
+        type: 'leave_group',
+        groupId: groupId
+      });
+    }
+
     sendGroup(groupId, text) {
       return this.queueGroup({
         type: 'group_message',
