@@ -26,7 +26,7 @@ CSEN 503 (Computer Networks) project, Winter 2026.
   - messages and groups are saved in SQLite, so they survive a server restart
   - full history is shown on any device
 
-  _(Shaza's `database` branch, being merged.)_
+  Details: [docs/accounts-db-sync.md](docs/accounts-db-sync.md)
 - **Live server stats page:** active connections, messages per second, data sent and received, and WebSocket vs polling, all updating every second.
 
 ## Requirements
@@ -83,20 +83,24 @@ server/
     polling.js             Protocol 2: HTTP polling routes                     (Youssef Ahmad)
   metrics/                 live server stats                                   (Youssef Ahmad)
   groups.js, groupHandler.js   group create/join/membership                    (Jana)
-  db.js, auth.js           SQLite, accounts, tokens (database branch)          (Shaza)
+  db.js, auth.js           SQLite, accounts, login tokens, history             (Shaza)
+  nearfar.js               near vs far Wi-Fi test (server side)                (Shaza)
 client/
   index.html, chat.js, style.css   main chat page                              (Youssef Tarek)
   js/transport.js          phone side of both protocols: lastSeq, outbox, retries, receipts
   js/protocol-switch.js    WebSocket / polling toggle on the test page         (Youssef Ahmad)
   stats.html, js/stats-page.js     live stats page                             (Youssef Ahmad)
   protocols.html, js/latency-test.js   protocol test page + latency test       (Youssef Ahmad)
+  near-far.html, js/near-far.js   near vs far Wi-Fi test page                  (Shaza)
 docs/
   protocol-json.md         Protocol 1: message types, fields, rules
   protocol-polling.md      Protocol 2 design, stats, WebSocket vs polling results
   connections-groups.md    connections and group chat
+  accounts-db-sync.md      accounts, database and offline sync
   results/                 raw measurement data
 tools/
   check-polling.js         end-to-end check of Protocol 2 (server must be running)
+  check-accounts-sync.js   end-to-end check of accounts, database and offline sync (starts its own server)
   compare-protocols.js     WebSocket vs polling measurement (server must be running)
 ```
 
@@ -107,13 +111,14 @@ tools/
 | Protocol 1: JSON over WebSocket | [docs/protocol-json.md](docs/protocol-json.md) |
 | Protocol 2: HTTP polling, live stats, protocol comparison | [docs/protocol-polling.md](docs/protocol-polling.md) |
 | Connections and group chat | [docs/connections-groups.md](docs/connections-groups.md) |
-| Accounts, database and offline sync | `docs/accounts-db-sync.md` (database branch) |
+| Accounts, database and offline sync | [docs/accounts-db-sync.md](docs/accounts-db-sync.md) |
 
 ## Tests
 
-Unit tests (no server needed):
+Unit tests (no server needed), all at once with `npm test`:
 
 ```
+node server/db.test.js
 node server/core/messageStore.test.js
 node server/protocols/schema.test.js
 node server/protocols/json-ws.test.js
@@ -124,6 +129,7 @@ End-to-end checks (run `npm start` first, in another terminal):
 
 ```
 node tools/check-polling.js        # encapsulation, no loss/duplicates, cross-protocol, receipts
+npm run check:sync                 # accounts, offline sync, server restart (needs no running server)
 npm run compare                    # WebSocket vs polling: delay and data used
 ```
 

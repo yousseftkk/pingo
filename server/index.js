@@ -48,8 +48,6 @@ const metrics = new Metrics(store);
 
 // Phone web pages (HTML/CSS/JS).
 app.use(express.static(path.join(__dirname, '..', 'client')));
-// Until the main chat page (client/index.html) exists, "/" opens the protocol test page.
-app.get('/', function (req, res) { res.redirect('/protocols.html'); });
 
 // Accounts (Shaza): /register, /login, /logout, /me, /history.
 app.use(createAuthRouter());

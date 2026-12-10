@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server/index.js",
     "compare": "node tools/compare-protocols.js",
-    "test": "node server/db.test.js && node server/core/messageStore.test.js && node server/groups.test.js && node server/groupHandler.test.js && node server/groupIntegration.test.js && node server/groupReliability.test.js && node server/protocols/schema.test.js && node server/protocols/json-ws.test.js",
+    "test": "node server/db.test.js && node server/core/messageStore.test.js && node --test server/groups.test.js server/groupHandler.test.js server/groupIntegration.test.js server/groupReliability.test.js && node server/protocols/schema.test.js && node server/protocols/json-ws.test.js",
     "check:sync": "node tools/check-accounts-sync.js"
   },
   "repository": {
