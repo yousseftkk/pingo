@@ -52,6 +52,17 @@ and the members, replies with an ack and sends group_info to every member.
 ```
 Reply: ack, then group_info. If the group does not exist: error.
 
+### 5b. leave_group (client -> server)
+```json
+{ "type": "leave_group", "id": "shaza-1733500000000-4", "from": "shaza", "groupId": "g-1" }
+```
+Reply: ack. The server removes the member and sends group_info (the new member list) to the members
+who stay, so they can show "shaza left the group", and also to the leaver: a group_info that no longer
+lists the leaver tells all their devices to drop the group (also a device that logs in later and
+replays its mailbox). The leaver gets no more group messages, and the group is no longer part of
+their history. If the group does not exist
+or the user is not a member: error. Joining again later (join_group) works.
+
 ### 6. group_info (server -> member)
 ```json
 { "type": "group_info", "groupId": "g-1", "name": "Networks team",
@@ -82,9 +93,22 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
   group the same message id has a different seq in each member's mailbox.
 - The server records it (markReceived). The message store then tells each original sender
   `{ "type": "ack", "id": "<message id>", "status": "delivered" }`, one per newly confirmed
-  message (in a group, one per member). A bad or repeated seq confirms nothing new, so nothing is sent.
+  message. For a group message this is sent once, when the LAST member has confirmed, so ✓✓ on the sender's
+  screen means every member has it. A bad or repeated seq confirms nothing new, so nothing is sent.
 - A phone using HTTP polling sends no ack: the `since` of its next poll is the same confirmation,
   so the sender is told "delivered" the same way.
+
+## Typing hint (WebSocket only)
+- While a user types, the phone sends the Socket.IO event `typing` with
+  `{ "to": "<username or group id>" }`, at most once every 2 seconds.
+- One-to-one: the server forwards `typing` with `{ "from": "<username>" }` to the other user only.
+- Group: the server forwards `{ "from": "<username>", "group": "<group id>" }` to every other
+  member, and ignores it if the sender is not a member. The receiver shows "ann is typing...",
+  "ann and bob are typing..." or "3 people are typing...".
+- It is not a protocol message: it has no id and no seq, it is never stored, acked or counted,
+  and it is dropped if the other phone is offline. The receiver shows "typing..." for 3 seconds
+  after the last hint, or until that user's message arrives.
+- HTTP polling does not carry it (it would arrive up to a second late and add requests).
 
 ## Rules
 1. The server replies to every valid message with an ack ("received"), even for a repeat.

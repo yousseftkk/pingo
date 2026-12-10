@@ -21,6 +21,7 @@
 const MessageStore = require('../core/messageStore');
 const { createHandler } = require('./json-ws');
 const { handleGroupRequest } = require('../groupHandler');
+const { getGroupMembers } = require('../groups');
 
 const PROTOCOL = 'websocket';
 
@@ -79,8 +80,8 @@ function attachWebSocketProtocol(io, deps) {
   });
 
   // A phone confirmed messages (WebSocket "delivered" ack/"received" event, or a poll's "since"):
-  // tell each original sender, whichever protocol the receiver uses. In a group this is
-  // one ack per member, so the sender's screen only moves a message forward and ignores repeats.
+  // tell each original sender, whichever protocol the receiver uses. A group message is
+  // reported once, when every member has it (the message store decides).
   store.on('received', function (user, entries) {
     entries.forEach(function (e) {
       io.to('user:' + e.msg.from).emit('message', { type: 'ack', id: e.msg.id, status: 'delivered' });
@@ -98,6 +99,8 @@ function attachWebSocketProtocol(io, deps) {
     socket.data.username = user;
 
     socket.join('user:' + user);
+    // Tell the phone which server run this is BEFORE it syncs (see transport.js checkBoot).
+    socket.emit('hello', { boot: store.bootId });
     metrics.wsOpened(socket.id, user);
 
     // Count bytes of every packet on this connection (for the protocol comparison).
@@ -143,6 +146,21 @@ function attachWebSocketProtocol(io, deps) {
       }
       metrics.record(PROTOCOL, 'messagesOut', entries.length);
       reply(entries.map(MessageStore.toWire));
+    });
+
+    // "typing…" hint: not a stored message, has no seq, never touches the store or the counters.
+    // Fire-and-forget: if the other phone is offline it is simply dropped.
+    socket.on('typing', function (data) {
+      const to = data && typeof data.to === 'string' ? data.to.trim() : '';
+      if (!to || to.length > 50 || to === user) return;
+      const members = getGroupMembers(to);                 // null when `to` is not a group
+      if (members) {
+        // group: tell every OTHER member, but only if the sender is a member
+        if (!members.includes(user)) return;
+        members.forEach(function (m) { if (m !== user) io.to('user:' + m).emit('typing', { from: user, group: to }); });
+      } else {
+        io.to('user:' + to).emit('typing', { from: user });
+      }
     });
 
     socket.on('received', function (data) {

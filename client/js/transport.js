@@ -62,6 +62,15 @@
     start() {
       this.running = true;
       this.client.setStatus('connecting');
+      this.begin();
+    }
+
+    /** First ask which server run this is (reset old numbers if it restarted), then poll. */
+    async begin() {
+      try {
+        const res = await fetchWithTimeout('/poll/boot', { cache: 'no-store' }, REQUEST_TIMEOUT_MS);
+        if (res.ok) this.client.checkBoot((await res.json()).boot);
+      } catch (err) { /* offline: poll() below keeps retrying and checks the boot id again */ }
       this.poll();
     }
 
@@ -93,6 +102,10 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (!this.running) return; // switched protocol while waiting
+        if (this.client.checkBoot(data.boot)) {   // server restarted: numbers were reset, ask again from 0
+          this.timer = setTimeout(() => this.poll(), 0);
+          return;
+        }
         this.client.setStatus('online');
         for (const m of data.messages) this.client.receive(m);
 
@@ -126,6 +139,9 @@
     /** Polling needs no extra ack: the next poll's `since` is the ack. */
     confirm() {}
 
+    /** "typing…" is WebSocket only (polling would show it up to 1 s late and add traffic). */
+    typing() {}
+
     /** Polling re-fetches everything after lastSeq on the next poll anyway. */
     resync() {}
   }
@@ -149,8 +165,12 @@
       this.socket = io({ transports: ['websocket'], auth: auth });
       this.socket.on('connect', () => {
         this.client.setStatus('online');
-        this.resync(); // get anything missed while offline / on the other protocol
         this.client.flush();
+      });
+      // The server says which run it is first; then we catch up from our (possibly reset) lastSeq.
+      this.socket.on('hello', (h) => {
+        this.client.checkBoot(h && h.boot);
+        this.resync(); // get anything missed while offline / on the other protocol
       });
       this.socket.on('disconnect', () => this.client.setStatus('offline'));
       this.socket.on('connect_error', (err) => {
@@ -158,6 +178,14 @@
         if (err && err.message === 'not logged in') { this.stop(); this.client.authFailed(); }
       });
       this.socket.on('message', (m) => this.client.receive(m));
+      this.socket.on('typing', (t) => {
+        if (t && typeof t.from === 'string' && this.client.handlers.onTyping) this.client.handlers.onTyping(t.from, typeof t.group === 'string' ? t.group : null);
+      });
+    }
+
+    /** Tell `to` that this user is typing. volatile = dropped, not queued, if the connection is down. */
+    typing(to) {
+      if (this.socket && this.socket.connected) this.socket.volatile.emit('typing', { to: to });
     }
 
     stop() {
@@ -246,6 +274,23 @@
       if (status === 'online') this.flush();
     }
 
+    /**
+     * The server sends a "boot id" that changes at every restart. A restart makes it number
+     * messages from 1 again, so if the id differs from the one saved on this phone we forget
+     * our saved numbers (chat history stays). Returns true when it reset.
+     */
+    checkBoot(boot) {
+      if (typeof boot !== 'string' || !boot) return false;
+      const key = 'boot:' + this.user;
+      const old = localStorage.getItem(key);
+      localStorage.setItem(key, boot);
+      if (old === null || old === boot) return false;
+      this.lastSeq = 0;
+      localStorage.setItem(this.seqKey, '0');
+      localStorage.setItem('lastReceipt:' + this.user, '0');
+      return true;
+    }
+
     /** Every incoming message from either protocol comes through here. */
     receive(m) {
       if (typeof m.seq !== 'number') return;
@@ -258,6 +303,11 @@
       localStorage.setItem(this.seqKey, String(this.lastSeq));
       this.transport.confirm(m.seq);
       if (this.handlers.onMessage) this.handlers.onMessage(m);
+    }
+
+    /** Tell the other user we are typing (WebSocket only; polling ignores it). */
+    typing(to) {
+      if (this.transport && this.transport.typing) this.transport.typing(to);
     }
 
     /** Queue a message; it is sent (and re-sent) until the server acks it. */
@@ -280,6 +330,14 @@
     joinGroup(groupId) {
       return this.queueGroup({
         type: 'join_group',
+        groupId: groupId
+      });
+    }
+
+    /** Ask the server to remove this user from the group (the server side is Jana's: see docs/protocol-json.md). */
+    leaveGroup(groupId) {
+      return this.queueGroup({
+        type: 'leave_group',
         groupId: groupId
       });
     }

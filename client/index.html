@@ -53,15 +53,19 @@
         <button id="new-chat" type="button">+ Chat</button>
         <button id="new-group" type="button">+ Group</button>
         <button id="join-group" type="button">Join</button>
-        <button id="logout" type="button">Log out</button>
       </div>
       <ul id="contact-list"></ul>
+      <div id="me-bar">
+        <span id="me-avatar" class="avatar" aria-hidden="true"></span>
+        <span id="me-name"></span>
+        <button id="logout" type="button" aria-label="Log out" title="Log out"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Log out</span></button>
+      </div>
     </aside>
     <main id="chat">
       <header>
         <button id="back" type="button" aria-label="Back to chats">&#8249;</button>
         <span id="chat-avatar" class="avatar" hidden></span>
-        <h2 id="chat-title">Select a chat</h2>
+        <div id="chat-titles"><h2 id="chat-title">Select a chat</h2><small id="typing" hidden>typing&hellip;</small></div>
         <button id="info-btn" type="button" aria-label="Chat details" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       </header>
       <div id="messages"></div>
@@ -88,6 +92,7 @@
           <label class="info-gid">Group ID (share it so others can join)
             <span class="gid-row"><input id="info-gid" readonly><button id="info-copy" type="button">Copy</button></span>
           </label>
+          <button id="info-leave" type="button">Leave group</button>
         </div>
         <h4>Speed this session</h4>
         <dl>

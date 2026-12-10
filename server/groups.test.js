@@ -5,7 +5,8 @@ const {
     joinGroup,
     getGroupMembers,
     getGroupInfo,
-    isGroupMember
+    isGroupMember,
+    leaveGroup
 } = require("./groups");
 
 const group = createGroup("jana", "Networks Team", ["youssef"]);
@@ -36,5 +37,14 @@ console.log("PASS: Invalid group handling");
 const secondGroup = createGroup("jana", "Second Group");
 assert.notEqual(group.groupId, secondGroup.groupId);
 console.log("PASS: Unique group IDs");
+
+const leaveInfo = leaveGroup(group.groupId, "shaza");
+assert.deepEqual(leaveInfo.members, ["jana", "youssef"]);
+assert.equal(isGroupMember(group.groupId, "shaza"), false);
+assert.equal(leaveGroup(group.groupId, "shaza"), null);
+assert.equal(leaveGroup("invalid-id", "jana"), null);
+joinGroup(group.groupId, "shaza");
+assert.equal(isGroupMember(group.groupId, "shaza"), true);
+console.log("PASS: Leaving a group (and joining again)");
 
 console.log("All group management tests passed!");

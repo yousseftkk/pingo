@@ -23,6 +23,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const db = require('./db');
+const { isGroupMember } = require('./groups');
 
 const USERNAME_RE = /^[a-z0-9_.-]{2,30}$/;   // lowercase, same as the chat page uses
 const MIN_PASSWORD = 4;
@@ -91,15 +92,22 @@ function createAuthRouter() {
     res.json({ username: req.user });
   });
 
+  // A group I left is not part of my history any more (e.g. when I log in on another device).
+  function notLeft(user) {
+    return function (m) {
+      return !((m.type === 'group_info' || m.type === 'group_message') && !isGroupMember(m.groupId, user));
+    };
+  }
+
   // ---- history: only messages I sent or received (see db.js)
   router.get('/history', requireLogin, function (req, res) {
     res.set('Cache-Control', 'no-store');
-    res.json(db.historyAll(req.user, 1000));
+    res.json(db.historyAll(req.user, 1000).filter(notLeft(req.user)));
   });
 
   router.get('/history/:other', requireLogin, function (req, res) {
     res.set('Cache-Control', 'no-store');
-    res.json(db.historyWith(req.user, String(req.params.other).slice(0, 100)));
+    res.json(db.historyWith(req.user, String(req.params.other).slice(0, 100)).filter(notLeft(req.user)));
   });
 
   router.use(function (err, req, res, next) {

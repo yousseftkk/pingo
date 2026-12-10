@@ -139,6 +139,9 @@ function createPollingRouter(deps) {
     return { delivered: r.items.map(function (x) { return x.id; }), lastReceipt: r.n };
   }
 
+  // Which server run is this? (changes at every restart; the phone resets its numbers if it differs)
+  router.get('/boot', function (req, res) { res.json({ boot: store.bootId }); });
+
   // ---------------------------------------------------------------- receive
   router.get('/messages', function (req, res) {
     const user = getUser(req);
@@ -167,6 +170,7 @@ function createPollingRouter(deps) {
       type: 'messages',
       messages: entries.map(MessageStore.toWire),
       lastSeq: store.lastSeq(user),
+      boot: store.bootId,
     };
 
     // ✓✓ for this phone's own messages (only for phones that ask for receipts).
@@ -184,7 +188,7 @@ function createPollingRouter(deps) {
   router.post('/send', function (req, res) {
     const body = req.body;
 
-    if (body && ['create_group', 'join_group', 'group_message'].includes(body.type)) {
+    if (body && ['create_group', 'join_group', 'leave_group', 'group_message'].includes(body.type)) {
       const checked = validate(body);
 
       if (!checked.ok) {
@@ -199,7 +203,7 @@ function createPollingRouter(deps) {
 
       metrics.pollerSeen(user);
 
-      if (body.type === 'create_group' || body.type === 'join_group') {
+      if (body.type === 'create_group' || body.type === 'join_group' || body.type === 'leave_group') {
         let response;
 
         handleGroupRequest(body, user, function (recipient, msg) {

@@ -36,3 +36,5 @@ console.log('11 members not array:  ', validate({ type: 'create_group', id: 'a-1
 console.log('12 seq number ok:      ', validate({ ...good, seq: 3 }).ok);
 console.log('13 seq wrong type:     ', validate({ ...good, seq: 'x' }).reason);
 console.log('14 delivered ack + seq:', validate({ type: 'ack', id: 'a-1', status: 'delivered', seq: 12 }).ok);
+console.log('15 leave_group ok:     ', validate({ type: 'leave_group', id: 'a-2', from: 'jana', groupId: 'g-1' }).ok);
+console.log('16 leave_group no id:  ', validate({ type: 'leave_group', id: 'a-2', from: 'jana' }).reason);

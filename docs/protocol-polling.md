@@ -57,7 +57,7 @@ npm start                          # prints the laptop's Wi-Fi address
 - **Delivered (✓✓) works on both protocols:**
   - Every confirmation goes through `store.markReceived(user, seq)`: the polling `since`, or the WebSocket delivered ack that carries the phone's new `lastSeq`.
   - The store then emits `received (user, entries)` with only the newly confirmed messages.
-  - A sender on WebSocket gets `{type:"ack", id, status:"delivered"}` pushed at once. A group sender gets one per member.
+  - A sender on WebSocket gets `{type:"ack", id, status:"delivered"}` pushed at once. For a group message it is sent once, when every member has it.
   - A sender on polling has no open connection, so its receipts are numbered 1, 2, 3 and wait on the server. Each poll returns the ids after `receipts` in `delivered`. Asking with `receipts=R` confirms 1–R, so the server forgets those. This is the same "asking is confirming" rule as `since`.
   - On polling, ✓✓ takes up to 3 polls (~2–3 s): the receiver fetches the message, its next poll confirms it, and the sender's next poll brings the receipt.
 - **Offline sync comes free:** a phone back from airplane mode just polls with its old `lastSeq` and gets every missed message in one response, with no refresh.

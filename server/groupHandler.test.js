@@ -193,3 +193,60 @@ test("Joining accepts surrounding whitespace in group ID", () => {
     assert.equal(ctx.replies[1].msg.status, "received");
     assert.ok(getGroupMembers(groupId).includes("shaza"));
 });
+
+
+test("Leave group: remaining members and the leaver get the new member list", () => {
+    const ctx = setup();
+
+    handleGroupRequest({
+        type: "create_group", id: "leave-create", from: "jana", name: "Leave Test",
+        members: ["youssef", "shaza"]
+    }, "jana", ctx.deliver, ctx.store);
+    const groupId = ctx.stored[0].msg.groupId;
+
+    const handled = handleGroupRequest({
+        type: "leave_group", id: "leave-1", from: "shaza", groupId
+    }, "shaza", ctx.deliver, ctx.store);
+
+    assert.equal(handled, true);
+    assert.equal(ctx.replies[1].user, "shaza");
+    assert.equal(ctx.replies[1].msg.status, "received");
+    assert.deepEqual(getGroupMembers(groupId), ["jana", "youssef"]);
+    assert.equal(ctx.stored[1].msg.type, "group_info");
+    assert.deepEqual(ctx.stored[1].msg.members, ["jana", "youssef"]);
+    assert.deepEqual(ctx.stored[1].recipients, ["jana", "youssef", "shaza"]);   // shaza gets it too, so her devices drop the group
+});
+
+test("Leave group: a repeated request is acked once more and changes nothing", () => {
+    const ctx = setup();
+
+    handleGroupRequest({
+        type: "create_group", id: "leave-create-2", from: "jana", name: "Leave Test 2", members: ["shaza"]
+    }, "jana", ctx.deliver, ctx.store);
+    const groupId = ctx.stored[0].msg.groupId;
+    const leave = { type: "leave_group", id: "leave-2", from: "shaza", groupId };
+
+    handleGroupRequest(leave, "shaza", ctx.deliver, ctx.store);
+    handleGroupRequest(leave, "shaza", ctx.deliver, ctx.store);
+
+    assert.equal(ctx.replies[2].msg.status, "received");
+    assert.equal(ctx.stored.length, 2);
+});
+
+test("Leave group: rejects an unknown group or a non-member", () => {
+    const ctx = setup();
+
+    handleGroupRequest({ type: "leave_group", id: "leave-3", from: "jana", groupId: "unknown-group" },
+        "jana", ctx.deliver, ctx.store);
+    assert.equal(ctx.replies[0].msg.type, "error");
+
+    handleGroupRequest({
+        type: "create_group", id: "leave-create-4", from: "jana", name: "Leave Test 4", members: []
+    }, "jana", ctx.deliver, ctx.store);
+    const groupId = ctx.stored[0].msg.groupId;
+
+    handleGroupRequest({ type: "leave_group", id: "leave-4", from: "youssef", groupId },
+        "youssef", ctx.deliver, ctx.store);
+    assert.equal(ctx.replies[ctx.replies.length - 1].msg.type, "error");
+    assert.equal(ctx.stored.length, 1);
+});

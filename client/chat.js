@@ -33,6 +33,7 @@
   let me = null;          // my username
   let token = null;       // login token from the server (Shaza)
   let chat = null;        // ChatClient
+  const pendingLeaves = {}; // request id -> groupId, until the server acks it
   let groups = {};        // groupId -> { groupId, name, members } (from the server's group_info)
   let contacts = [];      // usernames (or group ids) I can chat with
   let logs = {};          // contact -> array of { id, from, text, time, status? }
@@ -166,10 +167,59 @@
   // a group's display name (groups are filed under their id)
   function labelOf(c) { return groups[c] ? groups[c].name : c; }
 
+  /** A grey centred line in the group chat. Local to this device (not a protocol message); the id stops repeats. */
+  function systemLine(groupId, key, text) {
+    const id = 'sys:' + groupId + ':' + key;
+    if (logs[groupId].some(x => x.id === id)) return;
+    logs[groupId].push({ id, system: true, text, time: Date.now() });
+  }
+  function nameList(names) {
+    const n = names.map(u => (u === me ? 'you' : u));
+    return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+  }
+  /** The server sends the whole member list every time it changes: compare it with what we knew. */
+  function noteGroupChange(before, info) {
+    const gid = info.groupId, members = info.members || [];
+    if (!before) {
+      const creator = members[0];                          // the creator is always listed first
+      systemLine(gid, 'start', (creator === me ? 'You' : creator) + ' created the group');
+      const added = members.slice(1);
+      if (added.length) systemLine(gid, 'added', (creator === me ? 'You' : creator) + ' added ' + nameList(added));
+      return;
+    }
+    members.filter(u => !before.members.includes(u)).forEach(u => {
+      systemLine(gid, 'join:' + u, (u === me ? 'You' : u) + ' joined the group');
+    });
+    before.members.filter(u => !members.includes(u)).forEach(u => {
+      systemLine(gid, 'left:' + u + ':' + Date.now(), u + ' left the group');   // may leave and join again, so each leave gets its own id
+    });
+  }
+
+  /** Forget a group on this device (I left it). */
+  function removeGroup(gid) {
+    delete groups[gid];
+    delete logs[gid];
+    delete unread[gid];
+    delete shown[gid];
+    contacts = contacts.filter(c => c !== gid);
+    if (current === gid) {
+      current = null;
+      $('app').classList.remove('in-chat', 'show-info');
+      $('info-btn').hidden = true;
+      $('chat-avatar').hidden = true;
+      $('chat-title').textContent = 'Select a chat';
+    }
+    save();
+    render();
+  }
+
   function onIncoming(m) {
     if (m.type === 'group_info') {
+      if (!(m.members || []).includes(me)) { removeGroup(m.groupId); return; }   // the list no longer has me: I left (maybe on another device)
+      const before = groups[m.groupId];                 // what we knew about this group (undefined = first time)
       groups[m.groupId] = m;
       addContact(m.groupId);
+      noteGroupChange(before, m);                       // "ann created the group", "bob joined the group"
       save();
       render();
       if (current === m.groupId) openChat(current);
@@ -218,15 +268,26 @@
     load();
     $('login').hidden = true;
     $('app').hidden = false;
+    $('me-name').textContent = me;
+    paintAvatar($('me-avatar'), me, false);
     $('login-error').textContent = '';
 
     chat = new ChatClient(me, {
       token: token,
       onAuthFail: () => logout('Please log in again.'),
-      onMessage: onIncoming,
-      onAck: msg => setStatus(msg.id, 'received'),
+      onMessage: m => { if (m && m.from) stopTyping(m.from, m.type === 'group_message' ? m.groupId : null); onIncoming(m); },
+      onTyping: onTyping,
+      onAck: msg => {
+        if (pendingLeaves[msg.id]) { const gid = pendingLeaves[msg.id]; delete pendingLeaves[msg.id]; removeGroup(gid); return; }   // server confirmed: I left
+        setStatus(msg.id, 'received');
+      },
       onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
       onReject: (msg, reason) => {
+        if (msg.type === 'leave_group') {
+          delete pendingLeaves[msg.id];
+          alert(/unknown type/.test(reason) ? 'This server does not support leaving groups yet.' : reason);
+          return;
+        }
         if (msg.type === 'create_group' || msg.type === 'join_group') { alert(reason); return; }
         const m = findMessage(msg.id);
         if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
@@ -283,7 +344,12 @@
       const last = (logs[c] || []).slice(-1)[0];
       const prev = document.createElement('span');
       prev.className = 'preview';
-      prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
+      if (typers(c).length) {                          // someone is typing right now: show it instead of the last message
+        prev.textContent = typingText(c);
+        prev.classList.add('typing');
+      } else {
+        prev.textContent = last ? (last.system ? '' : (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : ''))) + last.text : 'No messages yet';
+      }
       info.appendChild(name);
       info.appendChild(prev);
       li.appendChild(av);
@@ -321,6 +387,13 @@
     }
     const seen = shown[current] === undefined ? logs[current].length : shown[current];
     logs[current].forEach((m, i) => {
+      if (m.system) {                                   // "bob joined the group"
+        const s = document.createElement('div');
+        s.className = 'sys';
+        s.textContent = m.text;
+        box.appendChild(s);
+        return;
+      }
       const div = document.createElement('div');
       div.className = (i >= seen ? 'msg pop' : 'msg') + (m.from === me ? ' mine' : '') + (m.status === 'failed' ? ' failed' : '');
       if (m.from !== me && m.group) {
@@ -345,6 +418,7 @@
       box.appendChild(div);
     });
     shown[current] = logs[current].length;
+    paintTyping();                                  // keep the typing bubble at the bottom after a re-render
     box.scrollTop = box.scrollHeight;
   }
 
@@ -365,13 +439,72 @@
     $('info-conn').textContent = $('status').textContent;
     const log = logs[current] || [];
     $('info-sent').textContent = log.filter(m => m.from === me).length;
-    $('info-recv').textContent = log.filter(m => m.from !== me).length;
+    $('info-recv').textContent = log.filter(m => !m.system && m.from !== me).length;
     $('info-deliv').textContent = log.filter(m => m.from === me && m.status === 'delivered').length;
     $('info-rtt').textContent = speedText(speed.received);
     $('info-e2e').textContent = speedText(speed.delivered);
   }
 
   function render() { renderContacts(); renderMessages(); renderInfo(); }
+
+  // "typing…" in the chat header, the chat list and as a bubble (WebSocket only).
+  // typingTimers[chat] = { username: timeoutId }. A chat is a username, or a group id.
+  const typingTimers = {};
+  function typers(chat) { return typingTimers[chat] ? Object.keys(typingTimers[chat]) : []; }
+  function typingText(chat, short) {
+    const who = typers(chat);
+    if (!who.length) return '';
+    if (!groups[chat]) return 'typing\u2026';
+    if (who.length === 1) return who[0] + ' is typing\u2026';
+    if (who.length === 2) return who[0] + ' and ' + who[1] + ' are typing\u2026';
+    return who.length + ' people are typing\u2026';
+  }
+  function paintTyping() {
+    renderContacts();                                           // chat list: "typing…" instead of the last message
+    const on = !!(current && typers(current).length);
+    const line = $('typing');
+    line.hidden = !on;                                          // small line under the chat name
+    if (on) line.textContent = typingText(current);
+    const box = $('messages');
+    const old = $('typing-bubble');
+    if (old) old.remove();
+    if (!on) return;
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    const b = document.createElement('div');                    // three animated dots at the end of the chat
+    b.id = 'typing-bubble';
+    b.className = 'msg typing';
+    if (groups[current]) {
+      const w = document.createElement('div');
+      w.className = 'who';
+      w.textContent = typers(current).join(', ');               // textContent: names are never HTML
+      b.appendChild(w);
+    }
+    const dots = document.createElement('div');
+    dots.className = 'dots';
+    dots.innerHTML = '<span></span><span></span><span></span>';
+    b.appendChild(dots);
+    box.appendChild(b);
+    if (near) box.scrollTop = box.scrollHeight;
+  }
+  function onTyping(from, group) {
+    const chat = group || from;
+    if (from === me) return;
+    const slot = typingTimers[chat] || (typingTimers[chat] = {});
+    clearTimeout(slot[from]);
+    slot[from] = setTimeout(() => {                            // gone 3 s after the last signal
+      if (typingTimers[chat]) { delete typingTimers[chat][from]; if (!Object.keys(typingTimers[chat]).length) delete typingTimers[chat]; }
+      paintTyping();
+    }, 3000);
+    paintTyping();
+  }
+  function stopTyping(from, group) {                            // their message arrived: stop showing typing
+    const chat = group || from, slot = typingTimers[chat];
+    if (!slot || !slot[from]) return;
+    clearTimeout(slot[from]);
+    delete slot[from];
+    if (!Object.keys(slot).length) delete typingTimers[chat];
+    paintTyping();
+  }
 
   function openChat(c) {
     current = c;
@@ -381,6 +514,7 @@
     $('info-btn').hidden = false;
     paintAvatar($('chat-avatar'), labelOf(c), !!groups[c]);
     $('app').classList.add('in-chat');
+    paintTyping();
     render();
     loadHistory(c);     // old messages of this chat (Shaza)
   }
@@ -411,8 +545,15 @@
     sendText(box.value);
     box.value = '';
   });
+  let lastTypingSent = 0;
+  $('text').addEventListener('input', () => {
+    if (!current || !$('text').value) return;
+    const now = Date.now();
+    if (now - lastTypingSent > 2000) { lastTypingSent = now; chat.typing(current); }   // at most once every 2 s
+  });
   $('text').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {         // Enter sends, Shift+Enter = new line
+    const touch = window.matchMedia('(pointer: coarse)').matches;   // phone / tablet keyboard
+    if (e.key === 'Enter' && !e.shiftKey && !touch) {   // laptop: Enter sends, Shift+Enter = new line; phone: Enter = new line, arrow button sends
       e.preventDefault();
       $('send-form').requestSubmit();
     }
@@ -437,7 +578,7 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') showInfo(false); });
   $('app').addEventListener('click', e => { if (e.target === $('app')) showInfo(false); });   // tap on the dimmed area (phone)
 
-  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; render(); };
+  $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; paintTyping(); render(); };
   $('new-chat').onclick = () => {
     const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
     if (name) { addContact(name); save(); openChat(name); }
@@ -453,6 +594,13 @@
   $('join-group').onclick = () => {
     const id = (prompt('Enter group ID:') || '').trim();
     if (id) chat.joinGroup(id);
+  };
+  $('info-leave').onclick = () => {
+    const g = current && groups[current];
+    if (!g) return;
+    if (!confirm('Leave "' + g.name + '"? You will stop receiving its messages.')) return;
+    const msg = chat.leaveGroup(current);
+    if (msg && msg.id) pendingLeaves[msg.id] = current;
   };
   $('info-copy').onclick = () => {
     const box = $('info-gid');
