@@ -2,6 +2,22 @@ const { randomUUID } = require("crypto");
 
 const groups = new Map();
 
+// Persistence (Shaza): index.js calls useDatabase(db) at start-up. Existing groups
+// are loaded from SQLite, and every create/join is saved, so groups survive a
+// server restart. Without it (unit tests) groups live only in memory.
+let database = null;
+
+function useDatabase(db) {
+    database = db;
+    for (const g of db.loadGroups()) {
+        groups.set(g.groupId, { groupId: g.groupId, name: g.name, members: new Set(g.members) });
+    }
+}
+
+function persist(group) {
+    if (database) database.saveGroup(group.groupId, group.name, [...group.members]);
+}
+
 function createGroup(creator, name, members = []) {
     const groupId = randomUUID();
 
@@ -12,6 +28,7 @@ function createGroup(creator, name, members = []) {
     };
 
     groups.set(groupId, group);
+    persist(group);
 
     return getGroupInfo(groupId);
 }
@@ -24,6 +41,7 @@ function joinGroup(groupId, username) {
     }
 
     group.members.add(username);
+    persist(group);
 
     return getGroupInfo(groupId);
 }
@@ -60,5 +78,6 @@ module.exports = {
     joinGroup,
     getGroupMembers,
     getGroupInfo,
-    isGroupMember
+    isGroupMember,
+    useDatabase
 };

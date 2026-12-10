@@ -130,7 +130,7 @@ npm start                          # prints the laptop's Wi-Fi address
 
 ## Known limits
 
-- **Memory:** mailboxes, accepted ids and unconfirmed receipts are kept in memory. Malak's SQLite part persists them.
-- **No authentication:** `user` in the query is trusted. Login tokens come from the accounts part.
+- **Memory:** mailboxes and accepted ids are saved in SQLite by Shaza's part (server/db.js), so they survive a restart. Unconfirmed receipts are kept in memory only.
+- **Authentication:** a logged-in phone sends `Authorization: <token>`; the server then takes the user from the token (server/auth.js, `pollAuth`). Without a token only non-registered names work (test tools).
 - **Delay is built in:** messages wait up to 1 s. Long polling (holding the request open until a message arrives) would remove that wait, but costs open requests on the server.
 - **Byte counts are approximate:** they are taken at the HTTP / Socket.IO level, so TCP/IP headers and the WebSocket frame header are not included.
