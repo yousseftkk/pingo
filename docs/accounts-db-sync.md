@@ -48,7 +48,16 @@ transport-layer requirement **instant synchronisation when a phone reconnects**.
 - Page `/near-far.html`: 50 pings phone → laptop → phone, one every 200 ms, timed with the phone's own clock (no clock sync needed). Lost = no answer within 2 s.
 - Reported: received/sent, average, median, min, max and **jitter** (average change between two consecutive pings).
 - Run at **near** (same room), **medium** (next room) and **far** (2+ walls), on WebSocket and HTTP. Results are saved in the `nearfar` table → `docs/results/near-far.md`.
-- Expected: farther away → weaker signal → more Wi-Fi retransmissions → higher and more variable delay (jitter) and possibly lost pings.
+- Result (iPhone, home Wi-Fi, 50 pings each, details in `docs/results/near-far.md`):
+
+  | | Avg | Max | Jitter | Lost |
+  |---|---|---|---|---|
+  | Near, WebSocket | 144 ms | 299 ms | 68 ms | 0 |
+  | Near, HTTP | 165 ms | 412 ms | 105 ms | 0 |
+  | Far, WebSocket | 208 ms | 1027 ms | 188 ms | 0 |
+  | Far, HTTP | 214 ms | 653 ms | 189 ms | 0 |
+- Far from the router: average delay +30–45% and jitter up to ~3×, with spikes up to 1 s; the median barely changed. Weaker signal → more Wi-Fi retransmissions → occasional long delays, but no lost messages.
+- WebSocket was faster and steadier than HTTP near the router; far away both were limited by the radio.
 
 ## How to explain it in the oral defense (1 minute)
 1. "Accounts: bcrypt hash, token after login; the server trusts the token, not the name the phone sends."
