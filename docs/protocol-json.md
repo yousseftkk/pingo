@@ -52,6 +52,17 @@ and the members, replies with an ack and sends group_info to every member.
 ```
 Reply: ack, then group_info. If the group does not exist: error.
 
+### 5b. leave_group (client -> server)
+```json
+{ "type": "leave_group", "id": "shaza-1733500000000-4", "from": "shaza", "groupId": "g-1" }
+```
+Reply: ack. The server removes the member and sends group_info (the new member list) to the members
+who stay, so they can show "shaza left the group", and also to the leaver: a group_info that no longer
+lists the leaver tells all their devices to drop the group (also a device that logs in later and
+replays its mailbox). The leaver gets no more group messages, and the group is no longer part of
+their history. If the group does not exist
+or the user is not a member: error. Joining again later (join_group) works.
+
 ### 6. group_info (server -> member)
 ```json
 { "type": "group_info", "groupId": "g-1", "name": "Networks team",

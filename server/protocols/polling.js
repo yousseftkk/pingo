@@ -188,7 +188,7 @@ function createPollingRouter(deps) {
   router.post('/send', function (req, res) {
     const body = req.body;
 
-    if (body && ['create_group', 'join_group', 'group_message'].includes(body.type)) {
+    if (body && ['create_group', 'join_group', 'leave_group', 'group_message'].includes(body.type)) {
       const checked = validate(body);
 
       if (!checked.ok) {
@@ -203,7 +203,7 @@ function createPollingRouter(deps) {
 
       metrics.pollerSeen(user);
 
-      if (body.type === 'create_group' || body.type === 'join_group') {
+      if (body.type === 'create_group' || body.type === 'join_group' || body.type === 'leave_group') {
         let response;
 
         handleGroupRequest(body, user, function (recipient, msg) {

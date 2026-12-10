@@ -46,6 +46,20 @@ function joinGroup(groupId, username) {
     return getGroupInfo(groupId);
 }
 
+/** Remove a member. Returns the group's new info, or null if the group or the membership does not exist. */
+function leaveGroup(groupId, username) {
+    const group = groups.get(groupId);
+
+    if (!group || !group.members.has(username)) {
+        return null;
+    }
+
+    group.members.delete(username);
+    persist(group);
+
+    return getGroupInfo(groupId);
+}
+
 function getGroupMembers(groupId) {
     const group = groups.get(groupId);
 
@@ -76,6 +90,7 @@ function isGroupMember(groupId, username) {
 module.exports = {
     createGroup,
     joinGroup,
+    leaveGroup,
     getGroupMembers,
     getGroupInfo,
     isGroupMember,

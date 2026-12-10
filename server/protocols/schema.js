@@ -7,6 +7,7 @@ const SCHEMAS = {
   error:         { id: 'string', reason: 'string' },
   create_group:  { id: 'string', from: 'string', name: 'string', members: 'array' },
   join_group:    { id: 'string', from: 'string', groupId: 'string' },
+  leave_group:   { id: 'string', from: 'string', groupId: 'string' },
   group_info:    { groupId: 'string', name: 'string', members: 'array' },
   group_message: { id: 'string', from: 'string', groupId: 'string', text: 'string', time: 'number' },
 };

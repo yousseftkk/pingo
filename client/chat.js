@@ -33,7 +33,6 @@
   let me = null;          // my username
   let token = null;       // login token from the server (Shaza)
   let chat = null;        // ChatClient
-  let leftGroups = {};     // groupId -> true: groups I left (an old group_info must not bring them back)
   const pendingLeaves = {}; // request id -> groupId, until the server acks it
   let groups = {};        // groupId -> { groupId, name, members } (from the server's group_info)
   let contacts = [];      // usernames (or group ids) I can chat with
@@ -49,14 +48,12 @@
       localStorage.setItem(key('groups'), JSON.stringify(groups));
       localStorage.setItem(key('logs'), JSON.stringify(logs));
       localStorage.setItem(key('contacts'), JSON.stringify(contacts));
-      localStorage.setItem(key('left'), JSON.stringify(leftGroups));
     } catch (e) { /* storage full or blocked: the chat still works */ }
   }
   function load() {
     try { groups = JSON.parse(localStorage.getItem(key('groups'))) || {}; } catch (e) { groups = {}; }
     try { logs = JSON.parse(localStorage.getItem(key('logs'))) || {}; } catch (e) { logs = {}; }
     try { contacts = JSON.parse(localStorage.getItem(key('contacts'))) || []; } catch (e) { contacts = []; }
-    try { leftGroups = JSON.parse(localStorage.getItem(key('left'))) || {}; } catch (e) { leftGroups = {}; }
     // The page was closed while sending: those messages were never confirmed.
     Object.keys(logs).forEach(c => logs[c].forEach(m => { if (m.status === 'sending') m.status = 'failed'; }));
     contacts = contacts.filter(c => c !== me);
@@ -83,7 +80,6 @@
     const touched = new Set();
     list.forEach(m => {
       if (m.type === 'group_info') {               // groups I belong to
-        if (leftGroups[m.groupId]) return;
         if (!groups[m.groupId]) { groups[m.groupId] = m; addContact(m.groupId); changed = true; }
         return;
       }
@@ -201,7 +197,6 @@
 
   /** Forget a group on this device (I left it). */
   function removeGroup(gid) {
-    leftGroups[gid] = true;
     delete groups[gid];
     delete logs[gid];
     delete unread[gid];
@@ -220,8 +215,7 @@
 
   function onIncoming(m) {
     if (m.type === 'group_info') {
-      if (leftGroups[m.groupId]) return;                 // I left this group: ignore its updates
-      if (groups[m.groupId] && !(m.members || []).includes(me)) { removeGroup(m.groupId); return; }   // removed (e.g. left on another device)
+      if (!(m.members || []).includes(me)) { removeGroup(m.groupId); return; }   // the list no longer has me: I left (maybe on another device)
       const before = groups[m.groupId];                 // what we knew about this group (undefined = first time)
       groups[m.groupId] = m;
       addContact(m.groupId);
@@ -599,7 +593,7 @@
   };
   $('join-group').onclick = () => {
     const id = (prompt('Enter group ID:') || '').trim();
-    if (id) { delete leftGroups[id]; save(); chat.joinGroup(id); }   // joining again undoes "left"
+    if (id) chat.joinGroup(id);
   };
   $('info-leave').onclick = () => {
     const g = current && groups[current];

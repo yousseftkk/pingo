@@ -58,6 +58,15 @@ The join_group request contains:
 The server checks that the group exists, adds the user,
 and distributes the updated membership information.
 
+### Leave Group
+
+The leave_group request has the same fields as join_group (type, id, from, groupId).
+
+The server checks that the group exists and that the user is a member, removes the user,
+acknowledges the request and sends the updated membership information to the members who stay and to the
+user who left (it no longer lists them, so all their devices drop the group). The user who left receives
+no further group messages.
+
 ### Group Message
 
 The group_message request contains:

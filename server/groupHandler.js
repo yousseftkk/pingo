@@ -1,6 +1,7 @@
 const {
     createGroup,
     joinGroup,
+    leaveGroup,
     getGroupInfo
 } = require("./groups");
 
@@ -9,7 +10,8 @@ const groupRequests = new Map();
 function handleGroupRequest(msg, username, deliver, store) {
     if (!msg || (
         msg.type !== "create_group" &&
-        msg.type !== "join_group"
+        msg.type !== "join_group" &&
+        msg.type !== "leave_group"
     )) {
         return false;
     }
@@ -54,7 +56,7 @@ function handleGroupRequest(msg, username, deliver, store) {
         }
     }
 
-    if (msg.type === "join_group" &&
+    if ((msg.type === "join_group" || msg.type === "leave_group") &&
         (typeof msg.groupId !== "string" ||
         !msg.groupId.trim())) {
         return reject("invalid groupId");
@@ -82,6 +84,13 @@ function handleGroupRequest(msg, username, deliver, store) {
             msg.name.trim(),
             msg.members.map(m => m.trim())
         );
+    } else if (msg.type === "leave_group") {
+        // The new member list goes to the members who stay and to the leaver (see recipients below).
+        group = leaveGroup(msg.groupId.trim(), username);
+
+        if (!group) {
+            return reject("you are not a member of that group");
+        }
     } else {
         group = joinGroup(msg.groupId.trim(), username);
 
@@ -93,10 +102,14 @@ function handleGroupRequest(msg, username, deliver, store) {
     groupRequests.set(key, group.groupId);
 
     acknowledge();
+    // On leave, the leaver gets the final member list too: it no longer lists them, which tells
+    // every device of theirs (also one that logs in later and replays its mailbox) to drop the group.
+    const recipients = msg.type === "leave_group" ? [...group.members, username] : group.members;
+
     store.add({
         ...group,
         id: "group-info:" + JSON.stringify([username, msg.id])
-    }, group.members);
+    }, recipients);
     console.log("Group updated:", group);
 
     return true;
