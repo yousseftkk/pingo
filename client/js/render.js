@@ -11,6 +11,12 @@ function speedText(list) {
   return fmtMs(list[list.length - 1]) + ' (' + fmtMs(avg) + ')';
 }
 
+/** When the chat last had a message (a chat with no messages yet counts as brand new, so it sits on top). */
+function lastTime(c) {
+  const l = logs[c] || [];
+  return l.length ? l[l.length - 1].time || 0 : Infinity;
+}
+
 function renderContacts() {
   const list = $('contact-list');
   list.innerHTML = '';
@@ -20,7 +26,7 @@ function renderContacts() {
     hint.textContent = 'No chats yet. Tap + New chat and type a username.';
     list.appendChild(hint);
   }
-  contacts.forEach(c => {
+  contacts.slice().sort((a, b) => lastTime(b) - lastTime(a)).forEach(c => {   // newest chat on top
     const li = document.createElement('li');
     if (c === current) li.className = 'active';
     const av = document.createElement('span');
