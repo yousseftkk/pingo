@@ -60,7 +60,7 @@ button { cursor: pointer; }
 h1, h2, h3, h4 { margin: 0; }
 
 /* frosted surface used by the big panels */
-#contacts > header, #chat > header, #send-form, #info, #login-form, #contact-list li, #toolbar select, #toolbar button, #status, #theme, #text {
+#contacts > header, #chat > header, #send-form, #info, #login-form, #contact-list li, #toolbar button, #status, #theme, #text {
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   backdrop-filter: blur(22px) saturate(1.4);
 }
@@ -112,8 +112,7 @@ h1, h2, h3, h4 { margin: 0; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(22, 167, 106, .5); } 80%, 100% { box-shadow: 0 0 0 8px rgba(22, 167, 106, 0); } }
 
 #toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 12px 8px; }
-#toolbar select, #toolbar button { padding: 11px 14px; border: 1px solid var(--glass-edge); border-radius: 16px; background: var(--glass); font-size: 14px; }
-#toolbar select { flex: 1 1 100%; min-width: 0; }
+#toolbar button { padding: 11px 14px; border: 1px solid var(--glass-edge); border-radius: 16px; background: var(--glass); font-size: 14px; }
 #toolbar button { flex: 1; white-space: nowrap; }
 #toolbar button { font-weight: 700; color: var(--accent); }
 #toolbar button:active { background: var(--accent-soft); }
@@ -123,6 +122,8 @@ h1, h2, h3, h4 { margin: 0; }
 #me-bar { flex: none; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); padding: 8px 10px 8px 8px; display: flex; align-items: center; gap: 10px; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 22px; box-shadow: var(--shadow); }
 #me-bar .avatar { width: 34px; height: 34px; font-size: 14px; }
 #me-name { flex: 1; min-width: 0; font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#protocol { flex: none; max-width: 96px; padding: 5px 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; text-align: right; text-align-last: right; }
+#protocol:hover, #protocol:focus { background: var(--accent-soft); color: var(--accent); }
 #logout { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 16px; }
 #logout:hover { background: var(--accent-soft); color: var(--accent); }
 #info-leave { margin-top: 12px; width: 100%; padding: 10px 14px; border: 1px solid var(--bad); border-radius: 14px; background: transparent; color: var(--bad); font: inherit; font-weight: 700; font-size: 14px; }

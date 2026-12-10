@@ -46,10 +46,6 @@
         </div>
       </header>
       <div id="toolbar">
-        <select id="protocol" aria-label="Protocol">
-          <option value="websocket">WebSocket</option>
-          <option value="polling">HTTP polling</option>
-        </select>
         <button id="new-chat" type="button">+ Chat</button>
         <button id="new-group" type="button">+ Group</button>
         <button id="join-group" type="button">Join</button>
@@ -58,6 +54,10 @@
       <div id="me-bar">
         <span id="me-avatar" class="avatar" aria-hidden="true"></span>
         <span id="me-name"></span>
+        <select id="protocol" aria-label="Connection type" title="Connection type">
+          <option value="websocket">WebSocket</option>
+          <option value="polling">Polling</option>
+        </select>
         <button id="logout" type="button" aria-label="Log out" title="Log out"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Log out</span></button>
       </div>
     </aside>

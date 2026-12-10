@@ -20,7 +20,12 @@ CSEN 503 (Computer Networks) project, Winter 2026.
   - ✓✓ = the receiver has it
 
   Both work on either protocol.
-- **Group chat:** create a group, join one by its ID, and send to every member.
+- **Group chat:** create a group, join one by its ID, send to every member, and leave a group.
+  - The chat shows who created, joined or left.
+  - A group message gets ✓✓ only when **every** member has it.
+- **Typing indicator:** "name is typing…" shows in the chat header, as a dots bubble, and in the chat list. In groups it names who is typing. It is a WebSocket hint only (no seq, never stored), so the polling protocol does not show it.
+- **Survives a server restart:** the server has an id that changes on every start. Phones notice the change and reset their message counter, so chat keeps working without a refresh.
+- **Chat list order:** the most recent chat is on top.
 - **Accounts and saved history:**
   - register and log in
   - messages and groups are saved in SQLite, so they survive a server restart
@@ -65,6 +70,8 @@ npm start
 | Start a chat | **+ Chat**, then type the other person's name |
 | Create a group | **+ Group**: give it a name and list the members (comma-separated) |
 | Join a group | **Join**, then paste the group ID (shown in the group's details) |
+| Leave a group | Open the group's details (the info button in the chat header), then **Leave group** |
+| Log out | The log out button in the bar at the bottom of the chat list |
 | Switch protocol | Use the **WebSocket / HTTP polling** menu at the top. Chats continue where they were |
 | See server stats | `/stats.html` |
 | Measure the protocols | `/protocols.html`, then **Latency test** (20 messages on the current protocol) |
@@ -86,7 +93,14 @@ server/
   db.js, auth.js           SQLite, accounts, login tokens, history             (Shaza)
   nearfar.js               near vs far Wi-Fi test (server side)                (Shaza)
 client/
-  index.html, chat.js, style.css   main chat page                              (Youssef Tarek)
+  index.html, style.css    main chat page                                      (Youssef Tarek)
+  chat.js                  starts the page and wires the buttons               (Youssef Tarek)
+  js/state.js              shared data, saving to the phone
+  js/avatar.js, render.js  drawing the chat list, messages and details panel
+  js/typing.js             typing indicator
+  js/history.js            loading saved history from the server
+  js/messages.js           sending, receiving, group notices, opening a chat
+  js/session.js            login, log out, connecting
   js/transport.js          phone side of both protocols: lastSeq, outbox, retries, receipts
   js/protocol-switch.js    WebSocket / polling toggle on the test page         (Youssef Ahmad)
   stats.html, js/stats-page.js     live stats page                             (Youssef Ahmad)
@@ -135,6 +149,7 @@ npm run compare                    # WebSocket vs polling: delay and data used
 
 ## Before the demo
 
+- Hard-refresh every phone after updating the code (the browser may keep the old page).
 - Do a full test run with the same laptop, phones and hotspot you will use on the day.
 - Set every phone's **auto-lock to 10 minutes or more**. A phone that locks drops its connection.
 - Start the server, open the stats page on the laptop, and connect every phone before the TA arrives.
