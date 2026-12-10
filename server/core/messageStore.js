@@ -39,6 +39,9 @@ class MessageStore extends EventEmitter {
     this.mailboxes = new Map();
     /** message id -> result of the first add(), so a retried send is ignored */
     this.acceptedIds = new Map();
+    /** group message id -> Map(user -> seq of that user's copy). Used so the sender gets
+     *  ✓✓ only when EVERY member has the message (see markReceived). */
+    this.groupCopies = new Map();
     this.db = db || null;
     if (this.db) {
       // Phones compare this "boot id" to know whether the seq numbers were reset.
@@ -55,6 +58,7 @@ class MessageStore extends EventEmitter {
       const entry = { seq: row.seq, msg: row.msg, storedAt: row.storedAt, deliveredAt: row.storedAt };
       box.items.push(entry);
       box.seq = row.seq;
+      this.trackGroupCopy(row.user, row.seq, row.msg);
     }
     for (const r of this.db.loadReceived()) {
       const box = this.box(r.user);
@@ -64,6 +68,13 @@ class MessageStore extends EventEmitter {
     for (const r of this.db.allMessageIds()) {
       this.acceptedIds.set(r.id, { storedAt: r.time });
     }
+  }
+
+  /** Remember which copy (user, seq) each member has of a group message. */
+  trackGroupCopy(user, seq, msg) {
+    if (!msg || msg.type !== 'group_message') return;
+    if (!this.groupCopies.has(msg.id)) this.groupCopies.set(msg.id, new Map());
+    this.groupCopies.get(msg.id).set(user, seq);
   }
 
   /** Get (or create) a user's mailbox. */
@@ -107,6 +118,7 @@ class MessageStore extends EventEmitter {
       const box = this.box(user);
       box.seq = entry.seq;
       box.items.push(entry);
+      this.trackGroupCopy(user, entry.seq, msg);
       // Tell anyone listening (the WebSocket layer pushes it instantly;
       // polling phones will pick it up on their next poll).
       this.emit('stored', user, entry);
@@ -149,7 +161,16 @@ class MessageStore extends EventEmitter {
     const entries = box.items.slice(box.received, n);
     box.received = n;
     if (this.db) this.db.setReceived(user, n);   // Shaza: remembered across restarts
-    this.emit('received', user, entries);
+    // A group message counts as delivered (✓✓) only when EVERY member has confirmed
+    // their copy, so the sender is told once, by the last member to confirm.
+    const delivered = entries.filter(e => {
+      const copies = e.msg && e.msg.type === 'group_message' ? this.groupCopies.get(e.msg.id) : null;
+      if (!copies) return true;
+      const all = Array.from(copies).every(([u, s]) => this.box(u).received >= s);
+      if (all) this.groupCopies.delete(e.msg.id);
+      return all;
+    });
+    if (delivered.length > 0) this.emit('received', user, delivered);
   }
 
   /** Messages stored but not yet confirmed by each user's phone (shown on the stats page). */

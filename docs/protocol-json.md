@@ -93,7 +93,8 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
   group the same message id has a different seq in each member's mailbox.
 - The server records it (markReceived). The message store then tells each original sender
   `{ "type": "ack", "id": "<message id>", "status": "delivered" }`, one per newly confirmed
-  message (in a group, one per member). A bad or repeated seq confirms nothing new, so nothing is sent.
+  message. For a group message this is sent once, when the LAST member has confirmed, so ✓✓ on the sender's
+  screen means every member has it. A bad or repeated seq confirms nothing new, so nothing is sent.
 - A phone using HTTP polling sends no ack: the `since` of its next poll is the same confirmation,
   so the sender is told "delivered" the same way.
 

@@ -74,4 +74,32 @@ test("'received' entries give the original sender and id (for the delivered ack)
   assert.deepStrictEqual(acks.map((x) => x.to + ':' + x.ack.id), ['a:a-1-1', 'c:c-1-1']);
 });
 
+test("group message: the sender is told 'delivered' only when EVERY member has it", () => {
+  const s = new MessageStore();
+  const gm = { type: 'group_message', id: 'g-1', from: 'ann', groupId: 'grp', text: 'hi', time: 1 };
+  s.add(gm, ['bob', 'cat']);
+  const told = [];
+  s.on('received', (user, entries) => entries.forEach((e) => told.push([user, e.msg.id])));
+
+  s.markReceived('bob', 1);
+  assert.deepEqual(told, []);                 // bob has it, cat does not yet: no double tick
+  s.markReceived('cat', 1);
+  assert.deepEqual(told, [['cat', 'g-1']]);   // the last member to confirm completes it, once
+  s.markReceived('cat', 1);
+  assert.equal(told.length, 1);               // a repeat changes nothing
+});
+
+test("group message: order of confirmation does not matter, and a private message is unaffected", () => {
+  const s = new MessageStore();
+  s.add({ type: 'group_message', id: 'g-2', from: 'ann', groupId: 'grp', text: 'x', time: 1 }, ['bob', 'cat']);
+  s.add({ type: 'message', id: 'p-1', from: 'ann', to: 'bob', text: 'private', time: 2 });
+  const told = [];
+  s.on('received', (user, entries) => entries.forEach((e) => told.push(e.msg.id)));
+
+  s.markReceived('cat', 1);                   // cat first
+  assert.deepEqual(told, []);
+  s.markReceived('bob', 2);                   // bob confirms the group message AND the private one
+  assert.deepEqual(told.sort(), ['g-2', 'p-1']);
+});
+
 console.log('\nAll ' + passed + ' store tests passed');

@@ -80,8 +80,8 @@ function attachWebSocketProtocol(io, deps) {
   });
 
   // A phone confirmed messages (WebSocket "delivered" ack/"received" event, or a poll's "since"):
-  // tell each original sender, whichever protocol the receiver uses. In a group this is
-  // one ack per member, so the sender's screen only moves a message forward and ignores repeats.
+  // tell each original sender, whichever protocol the receiver uses. A group message is
+  // reported once, when every member has it (the message store decides).
   store.on('received', function (user, entries) {
     entries.forEach(function (e) {
       io.to('user:' + e.msg.from).emit('message', { type: 'ack', id: e.msg.id, status: 'delivered' });
