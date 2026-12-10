@@ -179,7 +179,7 @@
       });
       this.socket.on('message', (m) => this.client.receive(m));
       this.socket.on('typing', (t) => {
-        if (t && typeof t.from === 'string' && this.client.handlers.onTyping) this.client.handlers.onTyping(t.from);
+        if (t && typeof t.from === 'string' && this.client.handlers.onTyping) this.client.handlers.onTyping(t.from, typeof t.group === 'string' ? t.group : null);
       });
     }
 

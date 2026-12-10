@@ -223,7 +223,7 @@
     chat = new ChatClient(me, {
       token: token,
       onAuthFail: () => logout('Please log in again.'),
-      onMessage: m => { if (m && m.from) stopTyping(m.from); onIncoming(m); },
+      onMessage: m => { if (m && m.from) stopTyping(m.from, m.type === 'group_message' ? m.groupId : null); onIncoming(m); },
       onTyping: onTyping,
       onAck: msg => setStatus(msg.id, 'received'),
       onDelivered: ids => ids.forEach(id => setStatus(id, 'delivered')),   // polling senders (if the poll reply carries them)
@@ -284,8 +284,8 @@
       const last = (logs[c] || []).slice(-1)[0];
       const prev = document.createElement('span');
       prev.className = 'preview';
-      if (typingTimers[c] && !groups[c]) {            // they are typing right now: show it instead of the last message
-        prev.textContent = 'typing\u2026';
+      if (typers(c).length) {                          // someone is typing right now: show it instead of the last message
+        prev.textContent = typingText(c);
         prev.classList.add('typing');
       } else {
         prev.textContent = last ? (last.from === me ? 'You: ' : (groups[c] ? last.from + ': ' : '')) + last.text : 'No messages yet';
@@ -380,12 +380,24 @@
 
   function render() { renderContacts(); renderMessages(); renderInfo(); }
 
-  // "typing…" under the chat name (WebSocket only, one-to-one chats only)
+  // "typing…" in the chat header, the chat list and as a bubble (WebSocket only).
+  // typingTimers[chat] = { username: timeoutId }. A chat is a username, or a group id.
   const typingTimers = {};
+  function typers(chat) { return typingTimers[chat] ? Object.keys(typingTimers[chat]) : []; }
+  function typingText(chat, short) {
+    const who = typers(chat);
+    if (!who.length) return '';
+    if (!groups[chat]) return 'typing\u2026';
+    if (who.length === 1) return who[0] + ' is typing\u2026';
+    if (who.length === 2) return who[0] + ' and ' + who[1] + ' are typing\u2026';
+    return who.length + ' people are typing\u2026';
+  }
   function paintTyping() {
     renderContacts();                                           // chat list: "typing…" instead of the last message
-    const on = !!(current && !groups[current] && typingTimers[current]);
-    $('typing').hidden = !on;                                   // small line under the chat name
+    const on = !!(current && typers(current).length);
+    const line = $('typing');
+    line.hidden = !on;                                          // small line under the chat name
+    if (on) line.textContent = typingText(current);
     const box = $('messages');
     const old = $('typing-bubble');
     if (old) old.remove();
@@ -394,18 +406,37 @@
     const b = document.createElement('div');                    // three animated dots at the end of the chat
     b.id = 'typing-bubble';
     b.className = 'msg typing';
-    b.innerHTML = '<span></span><span></span><span></span>';
+    if (groups[current]) {
+      const w = document.createElement('div');
+      w.className = 'who';
+      w.textContent = typers(current).join(', ');               // textContent: names are never HTML
+      b.appendChild(w);
+    }
+    const dots = document.createElement('div');
+    dots.className = 'dots';
+    dots.innerHTML = '<span></span><span></span><span></span>';
+    b.appendChild(dots);
     box.appendChild(b);
     if (near) box.scrollTop = box.scrollHeight;
   }
-  // (the contact list shows it too: see renderContacts)
-  function onTyping(from) {
-    clearTimeout(typingTimers[from]);
-    typingTimers[from] = setTimeout(() => { delete typingTimers[from]; paintTyping(); }, 3000);   // gone 3 s after the last signal
+  function onTyping(from, group) {
+    const chat = group || from;
+    if (from === me) return;
+    const slot = typingTimers[chat] || (typingTimers[chat] = {});
+    clearTimeout(slot[from]);
+    slot[from] = setTimeout(() => {                            // gone 3 s after the last signal
+      if (typingTimers[chat]) { delete typingTimers[chat][from]; if (!Object.keys(typingTimers[chat]).length) delete typingTimers[chat]; }
+      paintTyping();
+    }, 3000);
     paintTyping();
   }
-  function stopTyping(from) {
-    if (typingTimers[from]) { clearTimeout(typingTimers[from]); delete typingTimers[from]; paintTyping(); }
+  function stopTyping(from, group) {                            // their message arrived: stop showing typing
+    const chat = group || from, slot = typingTimers[chat];
+    if (!slot || !slot[from]) return;
+    clearTimeout(slot[from]);
+    delete slot[from];
+    if (!Object.keys(slot).length) delete typingTimers[chat];
+    paintTyping();
   }
 
   function openChat(c) {
@@ -449,7 +480,7 @@
   });
   let lastTypingSent = 0;
   $('text').addEventListener('input', () => {
-    if (!current || groups[current] || !$('text').value) return;
+    if (!current || !$('text').value) return;
     const now = Date.now();
     if (now - lastTypingSent > 2000) { lastTypingSent = now; chat.typing(current); }   // at most once every 2 s
   });

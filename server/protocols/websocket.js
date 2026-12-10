@@ -21,6 +21,7 @@
 const MessageStore = require('../core/messageStore');
 const { createHandler } = require('./json-ws');
 const { handleGroupRequest } = require('../groupHandler');
+const { getGroupMembers } = require('../groups');
 
 const PROTOCOL = 'websocket';
 
@@ -152,7 +153,14 @@ function attachWebSocketProtocol(io, deps) {
     socket.on('typing', function (data) {
       const to = data && typeof data.to === 'string' ? data.to.trim() : '';
       if (!to || to.length > 50 || to === user) return;
-      io.to('user:' + to).emit('typing', { from: user });
+      const members = getGroupMembers(to);                 // null when `to` is not a group
+      if (members) {
+        // group: tell every OTHER member, but only if the sender is a member
+        if (!members.includes(user)) return;
+        members.forEach(function (m) { if (m !== user) io.to('user:' + m).emit('typing', { from: user, group: to }); });
+      } else {
+        io.to('user:' + to).emit('typing', { from: user });
+      }
     });
 
     socket.on('received', function (data) {

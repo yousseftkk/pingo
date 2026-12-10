@@ -87,9 +87,12 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
   so the sender is told "delivered" the same way.
 
 ## Typing hint (WebSocket only)
-- While a user types in a one-to-one chat, the phone sends the Socket.IO event
-  `typing` with `{ "to": "<username>" }`, at most once every 2 seconds.
-- The server forwards `typing` with `{ "from": "<username>" }` to the other user's room only.
+- While a user types, the phone sends the Socket.IO event `typing` with
+  `{ "to": "<username or group id>" }`, at most once every 2 seconds.
+- One-to-one: the server forwards `typing` with `{ "from": "<username>" }` to the other user only.
+- Group: the server forwards `{ "from": "<username>", "group": "<group id>" }` to every other
+  member, and ignores it if the sender is not a member. The receiver shows "ann is typing...",
+  "ann and bob are typing..." or "3 people are typing...".
 - It is not a protocol message: it has no id and no seq, it is never stored, acked or counted,
   and it is dropped if the other phone is offline. The receiver shows "typing..." for 3 seconds
   after the last hint, or until that user's message arrives.
