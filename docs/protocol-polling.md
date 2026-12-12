@@ -8,21 +8,31 @@ Owner: Youssef Ahmad. Uses the Protocol 1 message format in [protocol-json.md](p
 
 **Protocol 2: HTTP short polling**
 
-- The same JSON messages as Protocol 1, sent in HTTP bodies. The phone keeps no open connection: every 1 s it asks `GET /poll/messages?user=U&since=N`, meaning "anything after message N?". Sending is `POST /poll/send`, answered with an `ack` or a JSON `error`.
-- Each user has one mailbox numbered 1, 2, 3 (`seq`), shared with Protocol 1. So a polling phone and a WebSocket phone can chat, and a phone can switch protocol mid-chat without losing its place.
+- The same JSON messages as Protocol 1 (`message`, `ack`, `error`), sent in HTTP bodies. The phone keeps no open connection: every 1 s it asks `GET /poll/messages?user=U&since=N&receipts=R`, meaning "anything after message N?". Sending is `POST /poll/send`, answered with an `ack` or a JSON `error`.
+- Poll reply: `messages` (each with its `seq`), `lastSeq` (the newest seq in the mailbox), and `delivered` + `lastReceipt` for ✓✓ (below). `since` and `receipts` are the highest seq and receipt number the phone already has.
+- Each user has one mailbox numbered 1, 2, 3 (`seq`), shared with Protocol 1, so polling and WebSocket phones can chat and a phone can switch protocol mid-chat.
 
 **No loss, no duplication**
 
-- Answering a poll deletes nothing. The phone's next `since` is its confirmation, so if a response is lost on Wi-Fi it simply asks again.
-- The phone accepts only `seq = lastSeq + 1`: older numbers are dropped as duplicates, and a gap makes it ask again.
-- The sender keeps each message in an outbox and resends it every 1.5 s with the same id until the `ack` arrives. The server stores each id once.
-- ✓✓ on polling: confirmed messages become numbered receipts that the sender's next poll collects (`delivered`), confirmed the same way.
+- Answering a poll deletes nothing: the next `since` is the confirmation, so a lost reply is simply asked for again.
+- The phone accepts only `seq = lastSeq + 1`; older ones are duplicates, a gap makes it ask again.
+- The sender resends every 1.5 s with the same id until the `ack`; the server stores each id once.
+- ✓✓: confirmed messages become numbered receipts the sender's next poll collects (`delivered`), confirmed the same way.
 
-**Live server stats** (`/stats.html`, updated every 1 s)
+**How it differs from Protocol 1 (WebSocket)**
 
-- Active connections per protocol (a polling phone counts if it polled in the last 3 s), messages/s, data sent and received, HTTP requests/s and bytes per message. Polling bytes include the HTTP headers. The stats page uses its own Socket.IO namespace, so it is not counted as a phone.
+| | Protocol 1: WebSocket | Protocol 2: HTTP polling |
+|---|---|---|
+| Connection | One TCP connection, kept open | A new HTTP request every 1 s |
+| Delivery | Server **pushes** at once | Phone **pulls**; a message waits for the next poll |
+| Overhead | Small frame header | Full HTTP headers (~300–400 B) on every request and reply |
+| Idle cost | Pings only (~0.4 B/s) | One poll per second (~420 B/s per phone) |
+| Phone left | Ping timeout (~9 s) | No poll for 3 s |
+| Strength | Real-time, cheap | Works anywhere HTTP works, no per-connection state |
 
-**Metric: WebSocket vs polling** (iPhone on home Wi-Fi: 20 messages per protocol, phone → server → phone, one every 700 ms; laptop baseline: 30 messages)
+**Live server stats** (`/stats.html`, every 1 s): active connections per protocol, messages/s, data sent and received, HTTP requests/s, bytes per message.
+
+**Metric: WebSocket vs polling.** Setup: 1 iPhone on home Wi-Fi, about 3 m from the router, sending to itself (phone → server → phone); 20 messages of ~17 characters per protocol, one every 700 ms. Laptop baseline: 2 clients, 30 messages of 100 characters.
 
 | | WebSocket | Polling |
 |---|---|---|
@@ -32,17 +42,14 @@ Owner: Youssef Ahmad. Uses the Protocol 1 message format in [protocol-json.md](p
 | Avg delay, laptop | 1 ms | 456 ms |
 | Idle data per phone | 0.4 B/s | ~420 B/s |
 
-- Polling delay is the network trip plus the wait for the next poll, spread from 0 to 1 s (0.5 s on average). WebSocket pushes at once.
-- Every poll carries full HTTP headers (~300–400 B), even when empty, so polling used 2.4× (laptop) to 3.7× (iPhone) the bytes.
-- 700 ms is not a divisor of the 1 s poll, so the sends land across the whole poll cycle. All 20/20 arrived on both protocols.
-- Trade-off: polling more often lowers the delay but raises requests and data in proportion.
+- Polling adds the wait for the next poll (0–1 s, 0.5 s on average); WebSocket pushes at once. 700 ms is not a divisor of 1 s, so sends land across the whole poll cycle. 20/20 arrived on both.
+- HTTP headers on every poll, even empty ones, make polling use 2.4× (laptop) to 3.7× (iPhone) the bytes. Polling faster cuts delay but raises data in proportion.
 
 **Known limits**
 
-- The delay is built in (up to 1 s). Long polling would remove it, but holds one request open per phone.
-- Bytes are counted at the HTTP / Socket.IO level, without TCP/IP headers.
-- One phone, one network, one run per protocol.
-- ✓✓ receipts not yet collected are kept in memory only, so they are lost on a restart (messages are not).
+- Up to 1 s delay is built in; long polling would remove it but holds a request open per phone.
+- Bytes are counted at the HTTP / Socket.IO level, without TCP/IP headers. One phone, one run per protocol.
+- Uncollected ✓✓ receipts are in memory only, so a restart loses them (never messages).
 
 ## Run it
 
