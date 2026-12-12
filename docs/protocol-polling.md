@@ -116,12 +116,14 @@ npm start                          # prints the laptop's Wi-Fi address
 | HTTP requests during the 21 s test | 0 | 72 |
 | Idle bytes/s per phone | 0.4 | 423 |
 
-**Phones over Wi-Fi:** _(fill in from the stats page "Phone latency tests" table. Use the Latency test button on each protocol, 20 messages, and keep the other phones quiet.)_
+**Phone over Wi-Fi** (iPhone, home Wi-Fi, 2026-12-13). Latency test button on each protocol: 20 messages to itself, one every 700 ms, no other phones connected. Delay is the round trip phone → server → phone.
 
 | Phone | Protocol | Avg delay (ms) | Min / max | Bytes for 20 msgs |
 |---|---|---|---|---|
-| | WebSocket | | | |
-| | Polling | | | |
+| iPhone | WebSocket | 12 | 8 / 61 | 9,296 (465 B/msg) |
+| iPhone | Polling | 527 | 38 / 1025 | 34,036 (1,702 B/msg) |
+
+On a real phone, polling is ~515 ms slower and uses ~3.7× the bytes. The WebSocket delay rises from 1 ms to 12 ms because of the Wi-Fi trip. The polling bytes also include the empty polls made during the ~19 s test, which is why the ratio is higher than on localhost.
 
 **Explanation:**
 - **Delay:** polling adds the wait until the next poll, which is spread evenly from 0 to 1 s, so it averages ~0.5 s and reaches up to ~1 s. WebSocket pushes at once, so its delay is only the network trip.
