@@ -2,6 +2,55 @@
 
 Owner: Youssef Ahmad. Uses the Protocol 1 message format in [protocol-json.md](protocol-json.md).
 
+## PDF section (about ¾ page: paste this into the team PDF)
+
+### Protocol 2: HTTP polling and live server stats (Youssef Ahmad)
+
+**Protocol 2: HTTP short polling**
+
+- The same JSON messages as Protocol 1 (`message`, `ack`, `error`), sent in HTTP bodies. The phone keeps no open connection: every 1 s it asks `GET /poll/messages?user=U&since=N&receipts=R`, meaning "anything after message N?". Sending is `POST /poll/send`, answered with an `ack` or a JSON `error`.
+- Poll reply: `messages` (each with its `seq`), `lastSeq` (the newest seq in the mailbox), and `delivered` + `lastReceipt` for ✓✓ (below). `since` and `receipts` are the highest seq and receipt number the phone already has.
+- Each user has one mailbox numbered 1, 2, 3 (`seq`), shared with Protocol 1, so polling and WebSocket phones can chat and a phone can switch protocol mid-chat.
+
+**No loss, no duplication**
+
+- Answering a poll deletes nothing: the next `since` is the confirmation, so a lost reply is simply asked for again.
+- The phone accepts only `seq = lastSeq + 1`; older ones are duplicates, a gap makes it ask again.
+- The sender resends every 1.5 s with the same id until the `ack`; the server stores each id once.
+- ✓✓: confirmed messages become numbered receipts the sender's next poll collects (`delivered`), confirmed the same way.
+
+**How it differs from Protocol 1 (WebSocket)**
+
+| | Protocol 1: WebSocket | Protocol 2: HTTP polling |
+|---|---|---|
+| Connection | One TCP connection, kept open | A new HTTP request every 1 s |
+| Delivery | Server **pushes** at once | Phone **pulls**; a message waits for the next poll |
+| Overhead | Small frame header | Full HTTP headers (~300–400 B) on every request and reply |
+| Idle cost | Pings only (~0.4 B/s) | One poll per second (~420 B/s per phone) |
+| Phone left | Ping timeout (~9 s) | No poll for 3 s |
+| Strength | Real-time, cheap | Works anywhere HTTP works, no per-connection state |
+
+**Live server stats** (`/stats.html`, every 1 s): active connections per protocol, messages/s, data sent and received, HTTP requests/s, bytes per message.
+
+**Metric: WebSocket vs polling.** Setup: 1 iPhone on home Wi-Fi, about 3 m from the router, sending to itself (phone → server → phone); 20 messages of ~17 characters per protocol, one every 700 ms. Laptop baseline: 2 clients, 30 messages of 100 characters.
+
+| | WebSocket | Polling |
+|---|---|---|
+| Avg delay, iPhone | 12 ms | 527 ms |
+| Min / max, iPhone | 8 / 61 ms | 38 / 1025 ms |
+| Bytes per message, iPhone | 465 | 1,702 |
+| Avg delay, laptop | 1 ms | 456 ms |
+| Idle data per phone | 0.4 B/s | ~420 B/s |
+
+- Polling adds the wait for the next poll (0–1 s, 0.5 s on average); WebSocket pushes at once. 700 ms is not a divisor of 1 s, so sends land across the whole poll cycle. 20/20 arrived on both.
+- HTTP headers on every poll, even empty ones, make polling use 2.4× (laptop) to 3.7× (iPhone) the bytes. Polling faster cuts delay but raises data in proportion.
+
+**Known limits**
+
+- Up to 1 s delay is built in; long polling would remove it but holds a request open per phone.
+- Bytes are counted at the HTTP / Socket.IO level, without TCP/IP headers. One phone, one run per protocol.
+- Uncollected ✓✓ receipts are in memory only, so a restart loses them (never messages).
+
 ## Run it
 
 ```
@@ -116,12 +165,14 @@ npm start                          # prints the laptop's Wi-Fi address
 | HTTP requests during the 21 s test | 0 | 72 |
 | Idle bytes/s per phone | 0.4 | 423 |
 
-**Phones over Wi-Fi:** _(fill in from the stats page "Phone latency tests" table. Use the Latency test button on each protocol, 20 messages, and keep the other phones quiet.)_
+**Phone over Wi-Fi** (iPhone, home Wi-Fi, 2026-12-13). Latency test button on each protocol: 20 messages to itself, one every 700 ms, no other phones connected. Delay is the round trip phone → server → phone.
 
 | Phone | Protocol | Avg delay (ms) | Min / max | Bytes for 20 msgs |
 |---|---|---|---|---|
-| | WebSocket | | | |
-| | Polling | | | |
+| iPhone | WebSocket | 12 | 8 / 61 | 9,296 (465 B/msg) |
+| iPhone | Polling | 527 | 38 / 1025 | 34,036 (1,702 B/msg) |
+
+On a real phone, polling is ~515 ms slower and uses ~3.7× the bytes. The WebSocket delay rises from 1 ms to 12 ms because of the Wi-Fi trip. The polling bytes also include the empty polls made during the ~19 s test, which is why the ratio is higher than on localhost.
 
 **Explanation:**
 - **Delay:** polling adds the wait until the next poll, which is spread evenly from 0 to 1 s, so it averages ~0.5 s and reaches up to ~1 s. WebSocket pushes at once, so its delay is only the network trip.
