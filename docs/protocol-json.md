@@ -5,6 +5,41 @@ always built with JSON.stringify and read with JSON.parse (never string splittin
 special characters (Arabic, quotes, braces, pipes, backslashes, newlines) arrive
 exactly as typed.
 
+## PDF section (about ¾ page: paste this into the team PDF)
+
+### Protocol 1: JSON over WebSocket, and the latency metric (Youssef Tarek)
+
+**Protocol 1: JSON over WebSocket**
+
+- **Format:** one JSON object per Socket.IO event named `message`, built with `JSON.stringify` and read with `JSON.parse`, so Arabic, quotes, braces, pipes, backslashes and newlines arrive exactly as typed.
+
+| Type | Fields and their meaning |
+|---|---|
+| `message` | `id` unique id made by the sender; `from`, `to` usernames; `text` body, not empty; `time` send time in ms; `seq` added by the server only: position in the receiver's mailbox |
+| `ack` | `id` message confirmed; `status` received (server has it) or delivered (receiver has it); `seq` optional, the phone's new lastSeq |
+| `error` | `id` of the rejected message; `reason` why |
+| `create_group`, `join_group`, `leave_group` | `id`, `from`; `name` and `members` (create) or `groupId` (join, leave) |
+| `group_info`, `group_message` | server sends `groupId`, `name`, `members`; a group message is a message with `groupId` instead of `to` |
+
+- **Rules:** every valid message gets an `ack`, also a repeat. A missing field, wrong type, unknown type or empty text gets an `error` (never a silent drop). The sender re-sends with the same `id` until acked (waits up to 5 s for the ack, retries after 1.5 s); the server and the phone ignore ids they have seen.
+- **Order and catch-up:** each user has a mailbox numbered 1, 2, 3 (`seq`). The phone accepts only `lastSeq + 1` and confirms cumulatively, so a phone back from airplane mode gets all missed messages, in order, with no refresh.
+- **Receipts:** ✓ server has it, ✓✓ receiver has it (in a group: every member has it). A `typing` hint is a separate event (at most every 2 s, never stored, WebSocket only).
+- **Server restart:** the server has an id kept in the database. It changes only if the database is new; then phones reset their counters, so chat continues without a refresh.
+
+**Metric: latency, phone to server to phone**
+
+- **Setup:** 1 phone on Wi-Fi, about one room away from the router, laptop server, WebSocket, 20 messages of about 16 characters, 700 ms apart, each sent to itself and timed with the phone's own clock (no clock sync). The path has the same two hops as phone A to phone B.
+
+| Protocol | Received | Average | Fastest | Slowest |
+|---|---|---|---|---|
+| WebSocket | 20/20 | 72 ms | 13 ms | 348 ms |
+
+- The fastest value is the network and server at their best; the slowest is a Wi-Fi retransmission, so delay depends on radio conditions as well as the protocol.
+
+**Known limits**
+
+- Messages are not encrypted (plain HTTP/WebSocket on the local network). Typing hints do not reach polling phones. The ✓✓ of a group message waits for every member, so a member who never returns keeps it at ✓.
+
 ## Message types
 
 ### 1. message (client -> server -> receiver)
@@ -112,7 +147,7 @@ Same fields as message, but groupId replaces to. seq is optional, server only.
 
 ## Rules
 1. The server replies to every valid message with an ack ("received"), even for a repeat.
-2. The sender resends the same message (same id) if no ack arrives within 3 seconds.
+2. The sender resends the same message (same id) if no ack arrives (it waits up to 5 seconds for the ack, then retries after 1.5 seconds).
 3. The server and every client remember the IDs they have seen and ignore repeats.
 4. The server rejects any message with a missing field, wrong field type, unknown
    type or empty text, and replies with an error (no silent drops).

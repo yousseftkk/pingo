@@ -96,6 +96,12 @@
     }
   });
 
+  // No accounts on this page: "Change name" forgets the saved name so another one can be typed.
+  $('change-name').addEventListener('click', function () {
+    localStorage.removeItem('me');
+    location.reload();
+  });
+
   const saved = localStorage.getItem('me');
   if (saved) { $('me').value = saved; start(saved); }
 })();
