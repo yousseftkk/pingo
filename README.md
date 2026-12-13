@@ -4,6 +4,8 @@ A real-time chat app for phones on the same Wi-Fi. One **laptop runs the server*
 
 CSEN 503 (Computer Networks) project, Winter 2026.
 
+**Report (PDF):** [Pingo-Report.pdf](Pingo-Report.pdf): the two protocols, the two extra features and the three performance metrics, in 3 pages.
+
 ## Features
 
 - **One-to-one chat:** each person has a separate chat log.
@@ -72,9 +74,10 @@ npm start
 | Join a group | **Join**, then paste the group ID (shown in the group's details) |
 | Leave a group | Open the group's details (the info button in the chat header), then **Leave group** |
 | Log out | The log out button in the bar at the bottom of the chat list |
-| Switch protocol | Use the **WebSocket / HTTP polling** menu at the top. Chats continue where they were |
+| Switch protocol | Use the small **WebSocket / Polling** menu in the bottom bar, next to Log out. Chats continue where they were |
 | See server stats | `/stats.html` |
-| Measure the protocols | `/protocols.html`, then **Latency test** (20 messages on the current protocol) |
+| Measure the protocols | `/protocols.html`: type a name that is **not** a registered account, press **Start**, open **Latency test** and press **Run test** (20 messages on the current protocol). **Change name** lets you use another name |
+| Near vs far test | `/near-far.html` (log in on the main page first) |
 
 ## Project structure
 
