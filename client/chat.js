@@ -87,26 +87,45 @@ function wireEvents() {
   $('app').addEventListener('click', e => { if (e.target === $('app')) showInfo(false); });   // tap on the dimmed area (phone)
 
   $('back').onclick = () => { current = null; $('app').classList.remove('in-chat', 'show-info'); $('info-btn').hidden = true; paintTyping(); render(); };
-  $('new-chat').onclick = () => {
-    const name = (prompt('Username to chat with:') || '').trim().toLowerCase();
-    if (name) { addContact(name); save(); openChat(name); }
+  $('new-chat').onclick = async e => {
+    const v = await showDialog({
+      title: 'New chat', ok: 'Open chat', opener: e.currentTarget,
+      fields: [{ name: 'user', label: 'Username', placeholder: 'for example jana', lower: true, required: true, errorName: 'a username',
+                 suggest: contacts.filter(c => !groups[c] && c !== me) }],
+    });
+    if (v) {
+      const name = v.user.split(',')[0].trim();
+      if (name) { addContact(name); save(); openChat(name); }
+    }
   };
-  $('new-group').onclick = () => {
-    const name = (prompt('Group name:') || '').trim();
-    if (!name) return;
-    const input = prompt('Member usernames, separated by commas:', '');
-    if (input === null) return;
-    const members = input.split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
-    chat.createGroup(name, members);
+  $('new-group').onclick = async e => {
+    const v = await showDialog({
+      title: 'New group', ok: 'Create group', opener: e.currentTarget,
+      fields: [
+        { name: 'name', label: 'Group name', placeholder: 'for example Group Project', required: true, errorName: 'a group name' },
+        { name: 'members', label: 'Members', placeholder: 'usernames, separated by commas', hint: 'You are added automatically.',
+          suggest: contacts.filter(c => !groups[c] && c !== me) },
+      ],
+    });
+    if (!v) return;
+    const members = v.members.split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
+    chat.createGroup(v.name, members);
   };
-  $('join-group').onclick = () => {
-    const id = (prompt('Enter group ID:') || '').trim();
-    if (id) chat.joinGroup(id);
+  $('join-group').onclick = async e => {
+    const v = await showDialog({
+      title: 'Join a group', ok: 'Join', opener: e.currentTarget,
+      fields: [{ name: 'id', label: 'Group ID', placeholder: 'paste the ID from the group details', required: true, errorName: 'a group ID' }],
+    });
+    if (v) chat.joinGroup(v.id);
   };
-  $('info-leave').onclick = () => {
+  $('info-leave').onclick = async e => {
     const g = current && groups[current];
     if (!g) return;
-    if (!confirm('Leave "' + g.name + '"? You will stop receiving its messages.')) return;
+    const v = await showDialog({
+      title: 'Leave "' + g.name + '"?', text: 'You will stop receiving its messages. You can join again with the group ID.',
+      ok: 'Leave group', danger: true, opener: e.currentTarget,
+    });
+    if (!v) return;
     const msg = chat.leaveGroup(current);
     if (msg && msg.id) pendingLeaves[msg.id] = current;
   };

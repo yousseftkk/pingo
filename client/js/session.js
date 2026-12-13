@@ -52,10 +52,10 @@ function startChat(name, loginToken) {
     onReject: (msg, reason) => {
       if (msg.type === 'leave_group') {
         delete pendingLeaves[msg.id];
-        alert(/unknown type/.test(reason) ? 'This server does not support leaving groups yet.' : reason);
+        showNotice(/unknown type/.test(reason) ? 'This server does not support leaving groups yet.' : reason, 'Could not leave the group');
         return;
       }
-      if (msg.type === 'create_group' || msg.type === 'join_group') { alert(reason); return; }
+      if (msg.type === 'create_group' || msg.type === 'join_group') { showNotice(reason, msg.type === 'join_group' ? 'Could not join the group' : 'Could not create the group'); return; }
       const m = findMessage(msg.id);
       if (m) { m.status = 'failed'; m.reason = reason; save(); render(); }
     },
